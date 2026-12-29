@@ -1414,6 +1414,8 @@
 
       this.cameraOffsetX = 0;
       this.cameraOffsetY = 0;
+      this.transitionAlpha = 0;
+      this.transitionTimer = 0;
 
       this.handleResize = this.handleResize.bind(this);
       this.loop = this.loop.bind(this);
@@ -1456,6 +1458,12 @@
       this.platforms.resize(width, height);
       if (this.state === GameState.TITLE) {
         this.seeds.spawnFromPlatforms(this.platforms.platforms);
+      } else {
+        for (const seed of this.seeds.seeds) {
+          seed.x = MathUtils.clamp(seed.x, 36, Math.max(36, width - 36));
+          seed.baseY = MathUtils.clamp(seed.baseY, 72, Math.max(72, height - 80));
+          seed.y = seed.baseY;
+        }
       }
       this.particles.resize(width, height);
 
@@ -1594,12 +1602,29 @@
             this.level += 1;
             this.timeRemaining = 60;
             this.seeds.spawnFromPlatforms(this.platforms.platforms);
+            this.transitionAlpha = 0.45;
+            this.transitionTimer = 1.4;
           }
         }
         this.updateHud();
 
-        const targetOffsetX = (this.player.x - this.width * 0.5) * 0.08;
-        const targetOffsetY = (this.player.y - this.height * 0.5) * 0.08;
+        if (this.transitionAlpha > 0) {
+          this.transitionAlpha = Math.max(0, this.transitionAlpha - dt * 0.9);
+        }
+        if (this.transitionTimer > 0) {
+          this.transitionTimer = Math.max(0, this.transitionTimer - dt);
+        }
+
+        const targetOffsetX = MathUtils.clamp(
+          (this.player.x - this.width * 0.5) * 0.06,
+          -14,
+          14
+        );
+        const targetOffsetY = MathUtils.clamp(
+          (this.player.y - this.height * 0.5) * 0.05,
+          -10,
+          10
+        );
         this.cameraOffsetX = MathUtils.lerp(this.cameraOffsetX, targetOffsetX, Math.min(1, dt * 4));
         this.cameraOffsetY = MathUtils.lerp(this.cameraOffsetY, targetOffsetY, Math.min(1, dt * 4));
 
@@ -1625,12 +1650,32 @@
         this.cameraOffsetX,
         this.cameraOffsetY
       );
+
+      // Subtle bounded camera shift for single-screen depth without scrolling
+      this.ctx.save();
+      this.ctx.translate(-this.cameraOffsetX * 0.35, -this.cameraOffsetY * 0.35);
       this.platforms.render(this.ctx);
       this.seeds.render(this.ctx, this.elapsedTime);
       this.particles.render(this.ctx, this.elapsedTime);
 
       if (this.state !== GameState.TITLE) {
         this.player.render(this.ctx, this.elapsedTime);
+      }
+      this.ctx.restore();
+
+      // Smooth sunlit transition overlay on level advance
+      if (this.transitionAlpha > 0) {
+        this.ctx.fillStyle = `rgba(226, 246, 178, ${this.transitionAlpha.toFixed(3)})`;
+        this.ctx.fillRect(0, 0, this.width, this.height);
+      }
+      if (this.transitionTimer > 0) {
+        const textAlpha = Math.min(1, this.transitionTimer / 0.5);
+        this.ctx.save();
+        this.ctx.font = "bold 28px Georgia, serif";
+        this.ctx.textAlign = "center";
+        this.ctx.fillStyle = `rgba(248, 252, 224, ${textAlpha.toFixed(3)})`;
+        this.ctx.fillText(`Level ${this.level}`, this.width * 0.5, this.height * 0.24);
+        this.ctx.restore();
       }
     }
 
