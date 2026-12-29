@@ -1384,8 +1384,11 @@
       this.titleOverlay = document.getElementById("titleOverlay");
       this.pauseOverlay = document.getElementById("pauseOverlay");
       this.hud = document.getElementById("gameHud");
-      this.hudStatus = document.getElementById("hudStatus");
+      this.hudLevel = document.getElementById("hudLevel");
       this.hudScore = document.getElementById("hudScore");
+      this.hudSeeds = document.getElementById("hudSeeds");
+      this.hudTimer = document.getElementById("hudTimer");
+      this.hudStatus = document.getElementById("hudStatus");
 
       this.startButton = document.getElementById("startButton");
       this.pauseButton = document.getElementById("pauseButton");
@@ -1401,6 +1404,8 @@
 
       this.state = GameState.TITLE;
       this.score = 0;
+      this.level = 1;
+      this.timeRemaining = 60;
       this.width = 0;
       this.height = 0;
       this.elapsedTime = 0;
@@ -1474,16 +1479,27 @@
     startGame() {
       if (this.state === GameState.PLAYING) return;
       this.score = 0;
-      this.updateScoreHud();
+      this.level = 1;
+      this.timeRemaining = 60;
       this.seeds.spawnFromPlatforms(this.platforms.platforms);
+      this.updateHud();
       this.player.reset(this.width, this.height);
       this.setState(GameState.PLAYING);
       this.canvas.focus({ preventScroll: true });
     }
 
-    updateScoreHud() {
+    updateHud() {
+      if (this.hudLevel) {
+        this.hudLevel.textContent = `Level: ${this.level}`;
+      }
       if (this.hudScore) {
         this.hudScore.textContent = `Score: ${this.score}`;
+      }
+      if (this.hudSeeds) {
+        this.hudSeeds.textContent = `Seeds: ${this.seeds.seeds.length}`;
+      }
+      if (this.hudTimer) {
+        this.hudTimer.textContent = `Time: ${Math.ceil(this.timeRemaining)}s`;
       }
     }
 
@@ -1540,8 +1556,10 @@
         this.togglePause();
       } else if (this.state === GameState.PLAYING && this.input.wasPressed("KeyR")) {
         this.score = 0;
-        this.updateScoreHud();
+        this.level = 1;
+        this.timeRemaining = 60;
         this.seeds.spawnFromPlatforms(this.platforms.platforms);
+        this.updateHud();
         this.player.reset(this.width, this.height);
       }
     }
@@ -1567,11 +1585,18 @@
           this.platforms.platforms
         );
 
+        this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+
         const collected = this.seeds.update(dt, this.elapsedTime, this.player);
         if (collected > 0) {
           this.score += collected * 10;
-          this.updateScoreHud();
+          if (this.seeds.seeds.length === 0) {
+            this.level += 1;
+            this.timeRemaining = 60;
+            this.seeds.spawnFromPlatforms(this.platforms.platforms);
+          }
         }
+        this.updateHud();
 
         const targetOffsetX = (this.player.x - this.width * 0.5) * 0.08;
         const targetOffsetY = (this.player.y - this.height * 0.5) * 0.08;
