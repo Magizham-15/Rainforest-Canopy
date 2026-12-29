@@ -21,6 +21,7 @@
     TITLE: "title",
     PLAYING: "playing",
     PAUSED: "paused",
+    LEVEL_COMPLETE: "level_complete",
   });
 
   const PlayerState = Object.freeze({
@@ -801,6 +802,7 @@
             y: groundY - 275,
             width: Math.max(115, width * 0.15),
             height: 18,
+            isFinal: true,
           },
         ].filter((p) => p.y > 70);
         return;
@@ -856,6 +858,7 @@
           y: groundY - 315,
           width: Math.max(115, width * 0.16),
           height: 16,
+          isFinal: true,
         },
       ].filter((p) => p.y > 70);
     }
@@ -887,10 +890,19 @@
       ctx.stroke();
 
       // Mossy top highlight
-      ctx.fillStyle = "#5aa454";
+      ctx.fillStyle = p.isFinal ? "#b8eb72" : "#5aa454";
       ctx.beginPath();
       ctx.roundRect(p.x + 6, p.y, p.width - 12, 5.5, 4);
       ctx.fill();
+
+      // Subtle golden beacon on the final canopy platform
+      if (p.isFinal) {
+        const bx = p.x + p.width * 0.5;
+        ctx.fillStyle = "rgba(246, 232, 140, 0.85)";
+        ctx.beginPath();
+        ctx.arc(bx, p.y - 8, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
@@ -1112,6 +1124,7 @@
       this.vy = 0;
       this.facing = 1;
       this.grounded = true;
+      this.standingPlatform = null;
       this.state = PlayerState.IDLE;
       this.animTime = 0;
       this.walkCycle = 0;
@@ -1129,6 +1142,7 @@
       this.vy = 0;
       this.facing = 1;
       this.grounded = true;
+      this.standingPlatform = null;
       this.state = PlayerState.IDLE;
       this.animTime = 0;
       this.walkCycle = 0;
@@ -1188,6 +1202,7 @@
       this.x += this.vx * dt;
       this.y += this.vy * dt;
       this.grounded = false;
+      this.standingPlatform = null;
 
       // One-way canopy platform collision (land safely from above)
       if (this.vy >= 0) {
@@ -1199,6 +1214,7 @@
             this.y = p.y;
             this.vy = 0;
             this.grounded = true;
+            this.standingPlatform = p;
             break;
           }
         }
@@ -1418,6 +1434,10 @@
       this.ctx = this.canvas.getContext("2d");
 
       this.titleOverlay = document.getElementById("titleOverlay");
+      this.levelCompleteOverlay = document.getElementById("levelCompleteOverlay");
+      this.levelCompleteTitle = document.getElementById("levelCompleteTitle");
+      this.levelCompleteScore = document.getElementById("levelCompleteScore");
+      this.levelCompleteSeeds = document.getElementById("levelCompleteSeeds");
       this.pauseOverlay = document.getElementById("pauseOverlay");
       this.hud = document.getElementById("gameHud");
       this.hudLevel = document.getElementById("hudLevel");
@@ -1427,6 +1447,7 @@
       this.hudStatus = document.getElementById("hudStatus");
 
       this.startButton = document.getElementById("startButton");
+      this.continueButton = document.getElementById("continueButton");
       this.pauseButton = document.getElementById("pauseButton");
       this.resumeButton = document.getElementById("resumeButton");
       this.titleButton = document.getElementById("titleButton");
@@ -1441,6 +1462,7 @@
       this.state = GameState.TITLE;
       this.score = 0;
       this.level = 1;
+      this.collectedSeedsInLevel = 0;
       this.timeRemaining = 60;
       this.width = 0;
       this.height = 0;
@@ -1472,6 +1494,7 @@
 
     bindUI() {
       this.startButton.addEventListener("click", () => this.startGame());
+      this.continueButton.addEventListener("click", () => this.advanceToNextLevel());
       this.pauseButton.addEventListener("click", () => this.togglePause());
       this.resumeButton.addEventListener("click", () => this.setState(GameState.PLAYING));
       this.titleButton.addEventListener("click", () => this.returnToTitle());
@@ -1524,9 +1547,40 @@
       if (this.state === GameState.PLAYING) return;
       this.score = 0;
       this.level = 1;
+      this.collectedSeedsInLevel = 0;
       this.timeRemaining = 60;
       this.platforms.resize(this.width, this.height, this.level);
       this.seeds.spawnFromPlatforms(this.platforms.platforms);
+      this.updateHud();
+      this.player.reset(this.width, this.height);
+      this.setState(GameState.PLAYING);
+      this.canvas.focus({ preventScroll: true });
+    }
+
+    showLevelComplete() {
+      if (this.levelCompleteTitle) {
+        this.levelCompleteTitle.textContent = `Level ${this.level} Complete!`;
+      }
+      if (this.levelCompleteScore) {
+        this.levelCompleteScore.textContent = `Score: ${this.score}`;
+      }
+      if (this.levelCompleteSeeds) {
+        this.levelCompleteSeeds.textContent = `Seeds Collected: ${this.collectedSeedsInLevel}`;
+      }
+      if (this.continueButton) {
+        this.continueButton.querySelector("span").textContent = `Continue to Level ${this.level + 1}`;
+      }
+      this.setState(GameState.LEVEL_COMPLETE);
+    }
+
+    advanceToNextLevel() {
+      this.level += 1;
+      this.collectedSeedsInLevel = 0;
+      this.timeRemaining = 60;
+      this.platforms.resize(this.width, this.height, this.level);
+      this.seeds.spawnFromPlatforms(this.platforms.platforms);
+      this.transitionAlpha = 0.45;
+      this.transitionTimer = 1.4;
       this.updateHud();
       this.player.reset(this.width, this.height);
       this.setState(GameState.PLAYING);
@@ -1567,15 +1621,19 @@
       const isTitle = nextState === GameState.TITLE;
       const isPlaying = nextState === GameState.PLAYING;
       const isPaused = nextState === GameState.PAUSED;
+      const isLevelComplete = nextState === GameState.LEVEL_COMPLETE;
 
       this.titleOverlay.classList.toggle("overlay--visible", isTitle);
       this.titleOverlay.setAttribute("aria-hidden", String(!isTitle));
+
+      this.levelCompleteOverlay.classList.toggle("overlay--visible", isLevelComplete);
+      this.levelCompleteOverlay.setAttribute("aria-hidden", String(!isLevelComplete));
 
       this.pauseOverlay.classList.toggle("overlay--visible", isPaused);
       this.pauseOverlay.setAttribute("aria-hidden", String(!isPaused));
 
       this.hud.classList.toggle("hud--visible", isPlaying || isPaused);
-      this.hud.setAttribute("aria-hidden", String(isTitle));
+      this.hud.setAttribute("aria-hidden", String(isTitle || isLevelComplete));
 
       if (this.hudStatus) {
         this.hudStatus.textContent = isPaused ? "Paused" : "Exploring";
@@ -1597,6 +1655,13 @@
         return;
       }
 
+      if (this.state === GameState.LEVEL_COMPLETE) {
+        if (this.input.wasPressed("Enter", "Space")) {
+          this.advanceToNextLevel();
+        }
+        return;
+      }
+
       if (this.input.wasPressed("KeyP", "Escape")) {
         this.togglePause();
       } else if (this.state === GameState.PLAYING && this.input.wasPressed("KeyR")) {
@@ -1613,7 +1678,7 @@
     update(dt) {
       this.handleGlobalShortcuts();
 
-      if (this.state === GameState.PAUSED) {
+      if (this.state === GameState.PAUSED || this.state === GameState.LEVEL_COMPLETE) {
         this.input.endFrame();
         return;
       }
@@ -1636,16 +1701,23 @@
         const collected = this.seeds.update(dt, this.elapsedTime, this.player);
         if (collected > 0) {
           this.score += collected * 10;
-          if (this.seeds.seeds.length === 0) {
-            this.level += 1;
-            this.timeRemaining = 60;
-            this.platforms.resize(this.width, this.height, this.level);
-            this.seeds.spawnFromPlatforms(this.platforms.platforms);
-            this.transitionAlpha = 0.45;
-            this.transitionTimer = 1.4;
-          }
+          this.collectedSeedsInLevel += collected;
         }
         this.updateHud();
+
+        // Level objective: collect all seeds and stand on the final canopy platform before time expires
+        const onFinalPlatform =
+          this.player.grounded &&
+          this.player.standingPlatform &&
+          this.player.standingPlatform.isFinal;
+
+        if (
+          this.seeds.seeds.length === 0 &&
+          onFinalPlatform &&
+          this.timeRemaining > 0
+        ) {
+          this.showLevelComplete();
+        }
 
         if (this.transitionAlpha > 0) {
           this.transitionAlpha = Math.max(0, this.transitionAlpha - dt * 0.9);
