@@ -23,18 +23,27 @@
     PAUSED: "paused",
   });
 
+  const PlayerState = Object.freeze({
+    IDLE: "idle",
+    WALKING: "walking",
+    JUMPING: "jumping",
+    FALLING: "falling",
+  });
+
   const CONFIG = Object.freeze({
     maxDeltaSeconds: 0.05,
     maxDevicePixelRatio: 2,
     player: {
-      radius: 16,
-      moveSpeed: 310,
-      boostMultiplier: 1.55,
-      acceleration: 10,
-      drag: 7.5,
+      width: 34,
+      height: 54,
+      moveSpeed: 280,
+      acceleration: 14,
+      drag: 12,
+      gravity: 1350,
+      jumpVelocity: -590,
+      maxFallSpeed: 820,
+      groundOffset: 54,
       paddingX: 44,
-      paddingTop: 72,
-      paddingBottom: 56,
     },
     ambient: {
       fireflyCount: 42,
@@ -747,141 +756,273 @@
   }
 
   /* ------------------------------------------------------------------------
-     6. CanopyExplorer — Responsive Starter Entity for Input Verification
+     6. CanopyExplorer — Illustrated 2D Forest Explorer with State & Physics
      ------------------------------------------------------------------------ */
   class CanopyExplorer {
     constructor() {
       this.x = 0;
-      this.y = 0;
+      this.y = 0; // Foot position (bottom-center of character)
       this.vx = 0;
       this.vy = 0;
-      this.radius = CONFIG.player.radius;
       this.facing = 1;
-      this.boosting = false;
+      this.grounded = true;
+      this.state = PlayerState.IDLE;
+      this.animTime = 0;
+      this.walkCycle = 0;
       this.trailTimer = 0;
+    }
+
+    getGroundY(height) {
+      return Math.max(120, height - CONFIG.player.groundOffset);
     }
 
     reset(width, height) {
       this.x = width * 0.5;
-      this.y = height * 0.54;
+      this.y = this.getGroundY(height);
       this.vx = 0;
       this.vy = 0;
-      this.boosting = false;
+      this.facing = 1;
+      this.grounded = true;
+      this.state = PlayerState.IDLE;
+      this.animTime = 0;
+      this.walkCycle = 0;
       this.trailTimer = 0;
     }
 
     update(dt, input, width, height, particles) {
-      const move = input.getMovementVector();
-      this.boosting = input.isDown("Space");
+      this.animTime += dt;
+      const groundY = this.getGroundY(height);
 
-      const speed =
-        CONFIG.player.moveSpeed * (this.boosting ? CONFIG.player.boostMultiplier : 1);
-      const targetVx = move.x * speed;
-      const targetVy = move.y * speed;
+      // Horizontal movement input
+      let moveX = 0;
+      if (input.isDown("ArrowLeft", "KeyA")) moveX -= 1;
+      if (input.isDown("ArrowRight", "KeyD")) moveX += 1;
 
-      const isMoving = move.x !== 0 || move.y !== 0;
-      const blend = isMoving ? CONFIG.player.acceleration : CONFIG.player.drag;
-      const t = Math.min(1, blend * dt);
+      const targetVx = moveX * CONFIG.player.moveSpeed;
+      const blend = moveX !== 0 ? CONFIG.player.acceleration : CONFIG.player.drag;
+      this.vx = MathUtils.lerp(this.vx, targetVx, Math.min(1, blend * dt));
 
-      this.vx = MathUtils.lerp(this.vx, targetVx, t);
-      this.vy = MathUtils.lerp(this.vy, targetVy, t);
-
-      if (Math.abs(move.x) > 0.01) {
-        this.facing = move.x > 0 ? 1 : -1;
+      if (Math.abs(moveX) > 0) {
+        this.facing = moveX > 0 ? 1 : -1;
+      } else if (Math.abs(this.vx) < 6) {
+        this.vx = 0;
       }
 
+      // Jump input (only when grounded)
+      if (this.grounded && input.wasPressed("Space", "ArrowUp", "KeyW")) {
+        this.vy = CONFIG.player.jumpVelocity;
+        this.grounded = false;
+        particles.spawnTrail(this.x, this.y - 6, true);
+      }
+
+      // Apply gravity
+      if (!this.grounded) {
+        this.vy = Math.min(
+          CONFIG.player.maxFallSpeed,
+          this.vy + CONFIG.player.gravity * dt
+        );
+      }
+
+      // Integrate position
       this.x += this.vx * dt;
       this.y += this.vy * dt;
 
-      // Keep explorer smoothly within the single-screen canopy bounds
+      // Ground collision
+      if (this.y >= groundY) {
+        this.y = groundY;
+        this.vy = 0;
+        this.grounded = true;
+      }
+
+      // Horizontal single-screen bounds
       const minX = CONFIG.player.paddingX;
       const maxX = Math.max(minX, width - CONFIG.player.paddingX);
-      const minY = CONFIG.player.paddingTop;
-      const maxY = Math.max(minY, height - CONFIG.player.paddingBottom);
-
       if (this.x < minX) {
         this.x = minX;
-        this.vx = Math.max(0, this.vx);
+        this.vx = 0;
       } else if (this.x > maxX) {
         this.x = maxX;
-        this.vx = Math.min(0, this.vx);
+        this.vx = 0;
       }
 
-      if (this.y < minY) {
-        this.y = minY;
-        this.vy = Math.max(0, this.vy);
-      } else if (this.y > maxY) {
-        this.y = maxY;
-        this.vy = Math.min(0, this.vy);
+      // Update player state machine
+      if (!this.grounded) {
+        this.state = this.vy < 0 ? PlayerState.JUMPING : PlayerState.FALLING;
+      } else if (Math.abs(this.vx) > 18) {
+        this.state = PlayerState.WALKING;
+        this.walkCycle += (Math.abs(this.vx) / CONFIG.player.moveSpeed) * dt * 11;
+      } else {
+        this.state = PlayerState.IDLE;
       }
 
-      // Emit subtle glowing spores while gliding
-      const currentSpeed = Math.hypot(this.vx, this.vy);
-      if (currentSpeed > 32) {
+      // Subtle spore/dust trail while walking or jumping
+      if (this.state === PlayerState.WALKING || !this.grounded) {
         this.trailTimer += dt;
-        const interval = this.boosting
-          ? CONFIG.ambient.trailSpawnInterval * 0.6
-          : CONFIG.ambient.trailSpawnInterval;
-        if (this.trailTimer >= interval) {
+        if (this.trailTimer >= CONFIG.ambient.trailSpawnInterval * 1.4) {
           this.trailTimer = 0;
-          particles.spawnTrail(this.x, this.y, this.boosting);
+          particles.spawnTrail(this.x - this.facing * 6, this.y - 4, !this.grounded);
         }
       }
     }
 
     render(ctx, time) {
-      const bob = Math.sin(time * 3.4) * 4;
-      const drawX = this.x;
-      const drawY = this.y + bob;
-      const tilt = MathUtils.clamp(this.vx / 480, -0.35, 0.35);
+      const groundY = this.y;
+      const isIdle = this.state === PlayerState.IDLE;
+      const isWalking = this.state === PlayerState.WALKING;
+      const isJumping = this.state === PlayerState.JUMPING;
+      const isFalling = this.state === PlayerState.FALLING;
 
-      ctx.save();
-      ctx.translate(drawX, drawY);
-      ctx.rotate(tilt);
+      // Animation offsets per state
+      let bobY = 0;
+      let lean = 0;
+      let leftLegAngle = 0;
+      let rightLegAngle = 0;
+      let leftArmAngle = 0;
+      let rightArmAngle = 0;
+      let scarfWave = Math.sin(time * 3.5) * 3;
 
-      // Soft bioluminescent aura
-      const auraRadius = this.boosting ? this.radius * 3.1 : this.radius * 2.4;
-      const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, auraRadius);
-      aura.addColorStop(
-        0,
-        this.boosting ? "rgba(246, 226, 134, 0.7)" : "rgba(188, 240, 138, 0.55)"
-      );
-      aura.addColorStop(1, "rgba(120, 220, 130, 0)");
-      ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Delicate leaf-like glider wings
-      const wingFlap = Math.sin(time * (this.boosting ? 18 : 9)) * 0.16;
-      ctx.fillStyle = "rgba(216, 245, 166, 0.8)";
-      for (const side of [-1, 1]) {
-        ctx.save();
-        ctx.rotate(side * (0.45 + wingFlap));
-        ctx.beginPath();
-        ctx.ellipse(side * 14, -4, 13, 5.5, side * -0.25, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
+      if (isIdle) {
+        bobY = Math.sin(this.animTime * 2.8) * 1.6;
+        leftArmAngle = Math.sin(this.animTime * 2.8) * 0.05;
+        rightArmAngle = -leftArmAngle;
+      } else if (isWalking) {
+        bobY = -Math.abs(Math.sin(this.walkCycle)) * 3.5;
+        lean = 0.08;
+        leftLegAngle = Math.sin(this.walkCycle) * 0.55;
+        rightLegAngle = -leftLegAngle;
+        leftArmAngle = -leftLegAngle * 0.75;
+        rightArmAngle = leftLegAngle * 0.75;
+        scarfWave = Math.sin(this.walkCycle * 1.2) * 5 - 4;
+      } else if (isJumping) {
+        lean = 0.06;
+        leftLegAngle = -0.35;
+        rightLegAngle = 0.25;
+        leftArmAngle = -0.85;
+        rightArmAngle = -0.65;
+        scarfWave = 8;
+      } else if (isFalling) {
+        lean = -0.05;
+        leftLegAngle = 0.25;
+        rightLegAngle = -0.2;
+        leftArmAngle = -1.25 + Math.sin(this.animTime * 10) * 0.12;
+        rightArmAngle = -1.15 - Math.sin(this.animTime * 10) * 0.12;
+        scarfWave = -9;
       }
 
-      // Spirit body
-      const bodyGrad = ctx.createRadialGradient(-4, -5, 2, 0, 0, this.radius);
-      bodyGrad.addColorStop(0, "#fffbe0");
-      bodyGrad.addColorStop(0.55, "#d8ef8b");
-      bodyGrad.addColorStop(1, "#4eb87d");
-      ctx.fillStyle = bodyGrad;
+      ctx.save();
+      ctx.translate(this.x, groundY + bobY);
+
+      // Soft ground shadow (scales down when jumping high)
+      ctx.save();
+      ctx.translate(0, -bobY + 2);
+      ctx.fillStyle = "rgba(3, 12, 9, 0.38)";
       ctx.beginPath();
-      ctx.arc(0, 0, this.radius * 0.82, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 16, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Flip horizontally to face movement direction
+      ctx.scale(this.facing, 1);
+      ctx.rotate(lean);
+
+      // Trailing explorer scarf
+      ctx.strokeStyle = "#e07a38";
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-4, -31);
+      ctx.quadraticCurveTo(-14, -29 + scarfWave * 0.5, -21, -24 + scarfWave);
+      ctx.stroke();
+
+      // Explorer backpack
+      ctx.fillStyle = "#5c3d28";
+      ctx.strokeStyle = "#2d1d12";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(-13, -31, 9, 17, 3);
+      ctx.fill();
+      ctx.stroke();
+
+      // Back leg
+      this.drawLimb(ctx, -2, -14, leftLegAngle, 13, 4.5, "#2b4738", "#3c281c");
+      // Back arm
+      this.drawLimb(ctx, -2, -29, leftArmAngle, 11, 3.8, "#4b7c59", "#f2c6a0");
+
+      // Tunic / torso
+      ctx.fillStyle = "#5c946e";
+      ctx.strokeStyle = "#1c3b29";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(-7, -32, 14, 19, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Leather belt
+      ctx.fillStyle = "#4a301e";
+      ctx.fillRect(-7, -19, 14, 3);
+
+      // Front leg
+      this.drawLimb(ctx, 2, -14, rightLegAngle, 13, 4.5, "#365946", "#4a301e");
+
+      // Head
+      ctx.fillStyle = "#f4c9a3";
+      ctx.strokeStyle = "#5e3f28";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(1, -40, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Expressive eye
+      ctx.fillStyle = "#12241c";
+      ctx.beginPath();
+      ctx.arc(4.5, -40.5, 1.6, 0, Math.PI * 2);
       ctx.fill();
 
-      // Friendly expressive eyes facing travel direction
-      ctx.fillStyle = "#0b281e";
-      const eyeOffsetX = this.facing * 4;
+      // Wide-brimmed explorer hat
+      ctx.fillStyle = "#8a5a36";
+      ctx.strokeStyle = "#3b2414";
+      ctx.lineWidth = 1.5;
+      // Hat crown
       ctx.beginPath();
-      ctx.arc(eyeOffsetX - 3, -1, 2.2, 0, Math.PI * 2);
-      ctx.arc(eyeOffsetX + 4, -1, 2.2, 0, Math.PI * 2);
+      ctx.roundRect(-6.5, -53, 14, 8, 3);
+      ctx.fill();
+      ctx.stroke();
+      // Hat brim
+      ctx.beginPath();
+      ctx.ellipse(1, -45.5, 14, 3.2, -0.06, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Small leaf emblem tucked into the hatband
+      ctx.fillStyle = "#a8df74";
+      ctx.beginPath();
+      ctx.ellipse(-4, -49, 4.5, 2, -0.45, 0, Math.PI * 2);
       ctx.fill();
 
+      // Front arm
+      this.drawLimb(ctx, 2, -29, rightArmAngle, 11, 3.8, "#5c946e", "#f4c9a3");
+
+      ctx.restore();
+    }
+
+    drawLimb(ctx, x, y, angle, length, width, limbColor, tipColor) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.strokeStyle = limbColor;
+      ctx.lineWidth = width;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, length);
+      ctx.stroke();
+
+      // Boot or hand at the end
+      ctx.fillStyle = tipColor;
+      ctx.beginPath();
+      ctx.arc(0, length, width * 0.62, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
   }
@@ -967,11 +1108,12 @@
           CONFIG.player.paddingX,
           Math.max(CONFIG.player.paddingX, width - CONFIG.player.paddingX)
         );
-        this.player.y = MathUtils.clamp(
-          this.player.y,
-          CONFIG.player.paddingTop,
-          Math.max(CONFIG.player.paddingTop, height - CONFIG.player.paddingBottom)
-        );
+        const groundY = this.player.getGroundY(height);
+        if (this.player.grounded || this.player.y > groundY) {
+          this.player.y = groundY;
+          this.player.vy = 0;
+          this.player.grounded = true;
+        }
       }
     }
 
@@ -1058,7 +1200,9 @@
         this.cameraOffsetY = MathUtils.lerp(this.cameraOffsetY, targetOffsetY, Math.min(1, dt * 4));
 
         if (this.hudStatus) {
-          this.hudStatus.textContent = this.player.boosting ? "Gliding" : "Exploring";
+          const stateLabel =
+            this.player.state.charAt(0).toUpperCase() + this.player.state.slice(1);
+          this.hudStatus.textContent = stateLabel;
         }
       } else {
         // Gentle idle camera drift on the title screen
