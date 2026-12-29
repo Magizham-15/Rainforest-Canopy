@@ -170,6 +170,211 @@
   }
 
   /* ------------------------------------------------------------------------
+     3b. AudioManager — Procedural Web Audio Rainforest Ambience & SFX
+     ------------------------------------------------------------------------ */
+  class AudioManager {
+    constructor() {
+      this.ctx = null;
+      this.masterGain = null;
+      this.ambientGain = null;
+      this.muted = false;
+      this.ambientStarted = false;
+      this.birdTimer = 2.0;
+    }
+
+    unlock() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : 0.7;
+        this.masterGain.connect(this.ctx.destination);
+      }
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume();
+      }
+      if (!this.ambientStarted) {
+        this.startAmbience();
+      }
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setTargetAtTime(
+          this.muted ? 0 : 0.7,
+          this.ctx.currentTime,
+          0.05
+        );
+      }
+      return this.muted;
+    }
+
+    startAmbience() {
+      if (!this.ctx || this.ambientStarted) return;
+      this.ambientStarted = true;
+
+      this.ambientGain = this.ctx.createGain();
+      this.ambientGain.gain.value = 0.22;
+      this.ambientGain.connect(this.masterGain);
+
+      // Soft filtered noise for distant waterfall + canopy wind
+      const bufferSize = this.ctx.sampleRate * 3;
+      const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        data[i] = (lastOut + 0.03 * white) / 1.03;
+        lastOut = data[i];
+      }
+
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = noiseBuffer;
+      noise.loop = true;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 480;
+
+      noise.connect(filter);
+      filter.connect(this.ambientGain);
+      noise.start();
+    }
+
+    update(dt, isPlaying) {
+      if (!this.ctx || !this.ambientStarted || this.muted || !isPlaying) return;
+      this.birdTimer -= dt;
+      if (this.birdTimer <= 0) {
+        this.birdTimer = MathUtils.randomRange(2.4, 5.4);
+        this.playBirdChirp();
+      }
+    }
+
+    playBirdChirp() {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const notes = Math.random() > 0.45 ? 2 : 3;
+      const baseFreq = MathUtils.randomRange(1650, 2400);
+
+      for (let i = 0; i < notes; i++) {
+        const t = now + i * 0.11;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(baseFreq, t);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.32, t + 0.06);
+
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.linearRampToValueAtTime(0.045, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(t);
+        osc.stop(t + 0.1);
+      }
+    }
+
+    playJump() {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(460, now + 0.14);
+
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.16);
+    }
+
+    playLand() {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(135, now);
+      osc.frequency.exponentialRampToValueAtTime(55, now + 0.08);
+
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    }
+
+    playSeedCollect() {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const freqs = [587.33, 880];
+      freqs.forEach((f, idx) => {
+        const t = now + idx * 0.055;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f, t);
+
+        gain.gain.setValueAtTime(0.11, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(t);
+        osc.stop(t + 0.19);
+      });
+    }
+
+    playObjectiveComplete() {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((f, idx) => {
+        const t = now + idx * 0.085;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(f, t);
+
+        gain.gain.setValueAtTime(0.13, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(t);
+        osc.stop(t + 0.34);
+      });
+    }
+
+    playHazardHit() {
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(160, now);
+      osc.frequency.exponentialRampToValueAtTime(70, now + 0.18);
+
+      gain.gain.setValueAtTime(0.1, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.2);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      4. RainforestBackground — Procedural Layered Canopy & Waterfall Scene
      ------------------------------------------------------------------------ */
   class RainforestBackground {
@@ -1498,13 +1703,14 @@
       return true;
     }
 
-    update(dt, input, width, height, particles, platforms = []) {
+    update(dt, input, width, height, particles, platforms = [], audio = null) {
       this.animTime += dt;
       if (this.invulnTimer > 0) {
         this.invulnTimer = Math.max(0, this.invulnTimer - dt);
       }
       const groundY = this.getGroundY(height);
       const prevY = this.y;
+      const wasGrounded = this.grounded;
 
       // Horizontal movement input
       let moveX = 0;
@@ -1537,6 +1743,7 @@
         this.vy = CONFIG.player.jumpVelocity;
         this.grounded = false;
         particles.spawnTrail(this.x, this.y - 6, true);
+        if (audio) audio.playJump();
       }
 
       // Variable jump height: soften upward arc if jump key is released early
@@ -1590,6 +1797,12 @@
         this.y = groundY;
         this.vy = 0;
         this.grounded = true;
+      }
+
+      // Landing feedback (SFX + subtle leaf/dust puff)
+      if (!wasGrounded && this.grounded) {
+        particles.spawnTrail(this.x, this.y - 2, false);
+        if (audio) audio.playLand();
       }
 
       // Horizontal and top single-screen bounds
@@ -1820,11 +2033,13 @@
       this.continueButton = document.getElementById("continueButton");
       this.retryButton = document.getElementById("retryButton");
       this.timeUpMenuButton = document.getElementById("timeUpMenuButton");
+      this.muteButton = document.getElementById("muteButton");
       this.pauseButton = document.getElementById("pauseButton");
       this.resumeButton = document.getElementById("resumeButton");
       this.titleButton = document.getElementById("titleButton");
 
       this.input = new InputManager();
+      this.audio = new AudioManager();
       this.background = new RainforestBackground();
       this.platforms = new PlatformManager();
       this.seeds = new SeedManager();
@@ -1871,6 +2086,7 @@
       this.continueButton.addEventListener("click", () => this.advanceToNextLevel());
       this.retryButton.addEventListener("click", () => this.retryCurrentLevel());
       this.timeUpMenuButton.addEventListener("click", () => this.returnToTitle());
+      this.muteButton.addEventListener("click", () => this.toggleMute());
       this.pauseButton.addEventListener("click", () => this.togglePause());
       this.resumeButton.addEventListener("click", () => this.setState(GameState.PLAYING));
       this.titleButton.addEventListener("click", () => this.returnToTitle());
@@ -1921,6 +2137,7 @@
 
     startGame() {
       if (this.state === GameState.PLAYING) return;
+      this.audio.unlock();
       this.score = 0;
       this.level = 1;
       this.collectedSeedsInLevel = 0;
@@ -1933,7 +2150,16 @@
       this.canvas.focus({ preventScroll: true });
     }
 
+    toggleMute() {
+      const muted = this.audio.toggleMute();
+      if (this.muteButton) {
+        this.muteButton.textContent = muted ? "Sound: Off" : "Sound: On";
+        this.muteButton.setAttribute("aria-label", muted ? "Unmute audio" : "Mute audio");
+      }
+    }
+
     showLevelComplete() {
+      this.audio.playObjectiveComplete();
       if (this.levelCompleteTitle) {
         this.levelCompleteTitle.textContent = `Level ${this.level} Complete!`;
       }
@@ -2073,7 +2299,9 @@
         return;
       }
 
-      if (this.input.wasPressed("KeyP", "Escape")) {
+      if (this.input.wasPressed("KeyM")) {
+        this.toggleMute();
+      } else if (this.input.wasPressed("KeyP", "Escape")) {
         this.togglePause();
       } else if (this.state === GameState.PLAYING && this.input.wasPressed("KeyR")) {
         this.score = 0;
@@ -2102,6 +2330,7 @@
       this.particles.update(dt, this.elapsedTime);
 
       if (this.state === GameState.PLAYING) {
+        this.audio.update(dt, true);
         this.platforms.update(dt, this.elapsedTime, this.player.standingPlatform);
         this.player.update(
           dt,
@@ -2109,7 +2338,8 @@
           this.width,
           this.height,
           this.particles,
-          this.platforms.platforms
+          this.platforms.platforms,
+          this.audio
         );
 
         this.timeRemaining = Math.max(0, this.timeRemaining - dt);
@@ -2118,6 +2348,7 @@
         if (collected > 0) {
           this.score += collected * 10;
           this.collectedSeedsInLevel += collected;
+          this.audio.playSeedCollect();
         }
         this.updateHud();
 
@@ -2132,6 +2363,7 @@
         if (hazardHit && this.player.onHazardHit()) {
           this.hazardFlashAlpha = 0.35;
           this.particles.spawnTrail(this.player.x, this.player.y - 20, true);
+          this.audio.playHazardHit();
         }
         if (this.hazardFlashAlpha > 0) {
           this.hazardFlashAlpha = Math.max(0, this.hazardFlashAlpha - dt * 1.4);
