@@ -37,13 +37,18 @@
       width: 34,
       height: 54,
       moveSpeed: 280,
-      acceleration: 14,
-      drag: 12,
+      acceleration: 15,
+      drag: 13,
+      airAcceleration: 10,
+      airDrag: 4.5,
       gravity: 1350,
+      fallGravityMultiplier: 1.25,
       jumpVelocity: -590,
-      maxFallSpeed: 820,
+      jumpCutMultiplier: 0.55,
+      maxFallSpeed: 840,
       groundOffset: 54,
       paddingX: 44,
+      paddingTop: 58,
     },
     ambient: {
       fireflyCount: 42,
@@ -960,7 +965,11 @@
       if (input.isDown("ArrowRight", "KeyD")) moveX += 1;
 
       const targetVx = moveX * CONFIG.player.moveSpeed;
-      const blend = moveX !== 0 ? CONFIG.player.acceleration : CONFIG.player.drag;
+      const accel = this.grounded
+        ? CONFIG.player.acceleration
+        : CONFIG.player.airAcceleration;
+      const drag = this.grounded ? CONFIG.player.drag : CONFIG.player.airDrag;
+      const blend = moveX !== 0 ? accel : drag;
       this.vx = MathUtils.lerp(this.vx, targetVx, Math.min(1, blend * dt));
 
       if (Math.abs(moveX) > 0) {
@@ -976,12 +985,22 @@
         particles.spawnTrail(this.x, this.y - 6, true);
       }
 
-      // Apply gravity
+      // Variable jump height: soften upward arc if jump key is released early
+      if (
+        !this.grounded &&
+        this.vy < 0 &&
+        !input.isDown("Space", "ArrowUp", "KeyW")
+      ) {
+        this.vy *= Math.pow(CONFIG.player.jumpCutMultiplier, dt * 12);
+      }
+
+      // Apply gravity (slightly heavier when falling for realistic feel)
       if (!this.grounded) {
-        this.vy = Math.min(
-          CONFIG.player.maxFallSpeed,
-          this.vy + CONFIG.player.gravity * dt
-        );
+        const grav =
+          this.vy > 0
+            ? CONFIG.player.gravity * CONFIG.player.fallGravityMultiplier
+            : CONFIG.player.gravity;
+        this.vy = Math.min(CONFIG.player.maxFallSpeed, this.vy + grav * dt);
       }
 
       // Integrate position
@@ -1011,7 +1030,7 @@
         this.grounded = true;
       }
 
-      // Horizontal single-screen bounds
+      // Horizontal and top single-screen bounds
       const minX = CONFIG.player.paddingX;
       const maxX = Math.max(minX, width - CONFIG.player.paddingX);
       if (this.x < minX) {
@@ -1020,6 +1039,11 @@
       } else if (this.x > maxX) {
         this.x = maxX;
         this.vx = 0;
+      }
+
+      if (this.y < CONFIG.player.paddingTop) {
+        this.y = CONFIG.player.paddingTop;
+        if (this.vy < 0) this.vy = 0;
       }
 
       // Update player state machine
