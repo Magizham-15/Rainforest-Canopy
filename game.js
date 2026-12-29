@@ -1016,6 +1016,15 @@
 
       // Level 2+: Narrower landing areas, varying heights, and reachable gaps
       this.platforms = [
+        // Starting spawn platform directly beneath the player
+        {
+          type: "wood",
+          x: width * 0.5 - 65,
+          y: groundY,
+          width: 130,
+          height: 18,
+          isSpawn: true,
+        },
         {
           type: "branch",
           x: width * 0.1,
