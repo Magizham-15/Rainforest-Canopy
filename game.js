@@ -768,9 +768,45 @@
       this.platforms = [];
     }
 
-    resize(width, height) {
+    resize(width, height, level = 1) {
       const groundY = Math.max(120, height - CONFIG.player.groundOffset);
-      // Arrange platforms at reachable heights (~85-105px apart) across the screen
+
+      if (level === 1) {
+        // Level 1: Beginner-friendly tutorial with gentle steps, then slightly wider gaps
+        this.platforms = [
+          {
+            type: "branch",
+            x: width * 0.14,
+            y: groundY - 78,
+            width: Math.max(140, width * 0.19),
+            height: 18,
+          },
+          {
+            type: "wood",
+            x: width * 0.37,
+            y: groundY - 145,
+            width: Math.max(135, width * 0.18),
+            height: 18,
+          },
+          {
+            type: "leaf",
+            x: width * 0.62,
+            y: groundY - 210,
+            width: Math.max(125, width * 0.16),
+            height: 16,
+          },
+          {
+            type: "branch",
+            x: width * 0.25,
+            y: groundY - 275,
+            width: Math.max(115, width * 0.15),
+            height: 18,
+          },
+        ].filter((p) => p.y > 70);
+        return;
+      }
+
+      // Level 2+: Slightly more challenging platform gaps and varied heights
       this.platforms = [
         {
           type: "branch",
@@ -1455,7 +1491,7 @@
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       this.background.resize(width, height);
-      this.platforms.resize(width, height);
+      this.platforms.resize(width, height, this.level);
       if (this.state === GameState.TITLE) {
         this.seeds.spawnFromPlatforms(this.platforms.platforms);
       } else {
@@ -1489,6 +1525,7 @@
       this.score = 0;
       this.level = 1;
       this.timeRemaining = 60;
+      this.platforms.resize(this.width, this.height, this.level);
       this.seeds.spawnFromPlatforms(this.platforms.platforms);
       this.updateHud();
       this.player.reset(this.width, this.height);
@@ -1566,6 +1603,7 @@
         this.score = 0;
         this.level = 1;
         this.timeRemaining = 60;
+        this.platforms.resize(this.width, this.height, this.level);
         this.seeds.spawnFromPlatforms(this.platforms.platforms);
         this.updateHud();
         this.player.reset(this.width, this.height);
@@ -1601,6 +1639,7 @@
           if (this.seeds.seeds.length === 0) {
             this.level += 1;
             this.timeRemaining = 60;
+            this.platforms.resize(this.width, this.height, this.level);
             this.seeds.spawnFromPlatforms(this.platforms.platforms);
             this.transitionAlpha = 0.45;
             this.transitionTimer = 1.4;
@@ -1661,6 +1700,9 @@
       if (this.state !== GameState.TITLE) {
         this.player.render(this.ctx, this.elapsedTime);
       }
+      if (this.state === GameState.PLAYING && this.level === 1) {
+        this.renderTutorialHints(this.ctx);
+      }
       this.ctx.restore();
 
       // Smooth sunlit transition overlay on level advance
@@ -1677,6 +1719,54 @@
         this.ctx.fillText(`Level ${this.level}`, this.width * 0.5, this.height * 0.24);
         this.ctx.restore();
       }
+    }
+
+    renderTutorialHints(ctx) {
+      const groundY = this.player.getGroundY(this.height);
+      const hints = [
+        {
+          text: "Move: A / D or Arrow Keys",
+          x: this.width * 0.5,
+          y: groundY - 22,
+        },
+        {
+          text: "Jump: Space / W / Up — Land on platforms",
+          x: this.width * 0.24,
+          y: groundY - 115,
+        },
+        {
+          text: "Collect glowing seeds (+10) to advance!",
+          x: this.width * 0.68,
+          y: groundY - 255,
+        },
+      ];
+
+      ctx.save();
+      ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      for (const hint of hints) {
+        const textWidth = ctx.measureText(hint.text).width;
+        const padX = 12;
+        const boxW = textWidth + padX * 2;
+        const boxH = 26;
+        const bx = MathUtils.clamp(hint.x - boxW * 0.5, 16, this.width - boxW - 16);
+        const by = MathUtils.clamp(hint.y - boxH * 0.5, 64, this.height - 40);
+
+        ctx.fillStyle = "rgba(6, 22, 17, 0.68)";
+        ctx.strokeStyle = "rgba(216, 239, 139, 0.32)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, boxW, boxH, 13);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#e8f5c8";
+        ctx.fillText(hint.text, bx + boxW * 0.5, by + boxH * 0.5 + 0.5);
+      }
+
+      ctx.restore();
     }
 
     loop(timestamp) {
