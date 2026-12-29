@@ -823,6 +823,7 @@
           y: groundY - 125,
           width: Math.max(110, width * 0.15),
           height: 16,
+          isSlippery: true,
         },
         {
           type: "wood",
@@ -964,6 +965,16 @@
       ctx.moveTo(p.x + 10, cy);
       ctx.lineTo(p.x + p.width - 10, cy);
       ctx.stroke();
+
+      // Visible dewy/slippery indicator on wet leaf platforms
+      if (p.isSlippery) {
+        ctx.strokeStyle = "rgba(185, 245, 255, 0.78)";
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(p.x + 16, p.y + 3);
+        ctx.lineTo(p.x + p.width - 16, p.y + 3);
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
@@ -1114,6 +1125,176 @@
   }
 
   /* ------------------------------------------------------------------------
+     5d. HazardManager — Falling Branches & Moving Thorny Vines
+     ------------------------------------------------------------------------ */
+  class HazardManager {
+    constructor() {
+      this.vines = [];
+      this.fallingBranches = [];
+      this.spawnTimer = 2.5;
+    }
+
+    reset(width, height, level) {
+      this.fallingBranches = [];
+      this.spawnTimer = 2.4;
+
+      if (level <= 1) {
+        // Keep Level 1 beginner-friendly with no thorny vines
+        this.vines = [];
+        return;
+      }
+
+      this.vines = [
+        {
+          anchorX: width * 0.48,
+          topY: 0,
+          length: Math.min(height * 0.36, 210),
+          swayAmp: 46,
+          speed: 1.5,
+          phase: 0,
+        },
+        {
+          anchorX: width * 0.76,
+          topY: 0,
+          length: Math.min(height * 0.32, 185),
+          swayAmp: 38,
+          speed: 1.8,
+          phase: 1.9,
+        },
+      ];
+    }
+
+    update(dt, time, width, height, level, player) {
+      let hit = false;
+      const px = player.x;
+      const py = player.y - 24;
+
+      // Update moving thorny vines
+      for (const v of this.vines) {
+        const tipX = v.anchorX + Math.sin(time * v.speed + v.phase) * v.swayAmp;
+        const tipY = v.topY + v.length;
+        // Check collision near the lower half of the thorny vine
+        const midX = (v.anchorX + tipX) * 0.5;
+        const midY = v.topY + v.length * 0.65;
+        if (
+          Math.hypot(px - tipX, py - tipY) < 20 ||
+          Math.hypot(px - midX, py - midY) < 18
+        ) {
+          hit = true;
+        }
+      }
+
+      // Spawn telegraphed falling branches (Level 2+)
+      if (level >= 2) {
+        this.spawnTimer -= dt;
+        if (this.spawnTimer <= 0) {
+          this.spawnTimer = MathUtils.randomRange(2.6, 4.2);
+          this.fallingBranches.push({
+            x: MathUtils.randomRange(70, Math.max(80, width - 70)),
+            y: -20,
+            vy: 0,
+            warningTimer: 1.1,
+            rotation: MathUtils.randomRange(-0.4, 0.4),
+            rotSpeed: MathUtils.randomRange(-2.2, 2.2),
+          });
+        }
+      }
+
+      // Update falling branches
+      for (let i = this.fallingBranches.length - 1; i >= 0; i--) {
+        const b = this.fallingBranches[i];
+        if (b.warningTimer > 0) {
+          b.warningTimer -= dt;
+          continue;
+        }
+
+        b.vy = Math.min(420, b.vy + 520 * dt);
+        b.y += b.vy * dt;
+        b.rotation += b.rotSpeed * dt;
+
+        if (Math.hypot(px - b.x, py - b.y) < 24) {
+          hit = true;
+          this.fallingBranches.splice(i, 1);
+          continue;
+        }
+
+        if (b.y > height + 30) {
+          this.fallingBranches.splice(i, 1);
+        }
+      }
+
+      return hit;
+    }
+
+    render(ctx, time) {
+      // Render moving thorny vines
+      for (const v of this.vines) {
+        const tipX = v.anchorX + Math.sin(time * v.speed + v.phase) * v.swayAmp;
+        const tipY = v.topY + v.length;
+
+        ctx.save();
+        ctx.strokeStyle = "#4d1f26";
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(v.anchorX, v.topY);
+        ctx.quadraticCurveTo(
+          (v.anchorX + tipX) * 0.5,
+          v.length * 0.5,
+          tipX,
+          tipY
+        );
+        ctx.stroke();
+
+        // Visible amber-red thorns along the vine
+        ctx.fillStyle = "#e85d4a";
+        for (let t = 0.25; t <= 0.95; t += 0.18) {
+          const tx = MathUtils.lerp(v.anchorX, tipX, t);
+          const ty = v.topY + v.length * t;
+          ctx.beginPath();
+          ctx.arc(tx, ty, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Render falling branches & warning indicators
+      for (const b of this.fallingBranches) {
+        if (b.warningTimer > 0) {
+          const pulse = 0.5 + 0.5 * Math.sin(time * 16);
+          ctx.save();
+          ctx.strokeStyle = `rgba(248, 180, 76, ${(0.35 + pulse * 0.4).toFixed(2)})`;
+          ctx.setLineDash([5, 5]);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(b.x, 38);
+          ctx.lineTo(b.x, 120);
+          ctx.stroke();
+
+          ctx.fillStyle = "#f8b44c";
+          ctx.font = "bold 16px 'Segoe UI', system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText("!", b.x, 32);
+          ctx.restore();
+          continue;
+        }
+
+        ctx.save();
+        ctx.translate(b.x, b.y);
+        ctx.rotate(b.rotation);
+        ctx.fillStyle = "#4b2e1b";
+        ctx.strokeStyle = "#d96b43";
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect(-20, -5, 40, 10, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      6. CanopyExplorer — Illustrated 2D Forest Explorer with State & Physics
      ------------------------------------------------------------------------ */
   class CanopyExplorer {
@@ -1129,6 +1310,17 @@
       this.animTime = 0;
       this.walkCycle = 0;
       this.trailTimer = 0;
+      this.invulnTimer = 0;
+    }
+
+    onHazardHit() {
+      if (this.invulnTimer > 0) return false;
+      this.invulnTimer = 1.2;
+      this.vy = -260;
+      this.vx = -this.facing * 180;
+      this.grounded = false;
+      this.standingPlatform = null;
+      return true;
     }
 
     getGroundY(height) {
@@ -1147,10 +1339,24 @@
       this.animTime = 0;
       this.walkCycle = 0;
       this.trailTimer = 0;
+      this.invulnTimer = 0;
+    }
+
+    onHazardHit() {
+      if (this.invulnTimer > 0) return false;
+      this.invulnTimer = 1.2;
+      this.vy = -260;
+      this.vx = -this.facing * 180;
+      this.grounded = false;
+      this.standingPlatform = null;
+      return true;
     }
 
     update(dt, input, width, height, particles, platforms = []) {
       this.animTime += dt;
+      if (this.invulnTimer > 0) {
+        this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+      }
       const groundY = this.getGroundY(height);
       const prevY = this.y;
 
@@ -1160,10 +1366,17 @@
       if (input.isDown("ArrowRight", "KeyD")) moveX += 1;
 
       const targetVx = moveX * CONFIG.player.moveSpeed;
+      const onSlippery = this.grounded && this.standingPlatform?.isSlippery;
       const accel = this.grounded
-        ? CONFIG.player.acceleration
+        ? onSlippery
+          ? CONFIG.player.acceleration * 0.45
+          : CONFIG.player.acceleration
         : CONFIG.player.airAcceleration;
-      const drag = this.grounded ? CONFIG.player.drag : CONFIG.player.airDrag;
+      const drag = this.grounded
+        ? onSlippery
+          ? CONFIG.player.drag * 0.18
+          : CONFIG.player.drag
+        : CONFIG.player.airDrag;
       const blend = moveX !== 0 ? accel : drag;
       this.vx = MathUtils.lerp(this.vx, targetVx, Math.min(1, blend * dt));
 
@@ -1308,6 +1521,9 @@
       }
 
       ctx.save();
+      if (this.invulnTimer > 0 && Math.floor(this.invulnTimer * 14) % 2 === 0) {
+        ctx.globalAlpha = 0.45;
+      }
       ctx.translate(this.x, groundY + bobY);
 
       // Soft ground shadow (scales down when jumping high)
@@ -1456,6 +1672,7 @@
       this.background = new RainforestBackground();
       this.platforms = new PlatformManager();
       this.seeds = new SeedManager();
+      this.hazards = new HazardManager();
       this.particles = new AmbientParticles();
       this.player = new CanopyExplorer();
 
@@ -1474,6 +1691,7 @@
       this.cameraOffsetY = 0;
       this.transitionAlpha = 0;
       this.transitionTimer = 0;
+      this.hazardFlashAlpha = 0;
 
       this.handleResize = this.handleResize.bind(this);
       this.loop = this.loop.bind(this);
@@ -1579,6 +1797,7 @@
       this.timeRemaining = 60;
       this.platforms.resize(this.width, this.height, this.level);
       this.seeds.spawnFromPlatforms(this.platforms.platforms);
+      this.hazards.reset(this.width, this.height, this.level);
       this.transitionAlpha = 0.45;
       this.transitionTimer = 1.4;
       this.updateHud();
@@ -1705,6 +1924,22 @@
         }
         this.updateHud();
 
+        const hazardHit = this.hazards.update(
+          dt,
+          this.elapsedTime,
+          this.width,
+          this.height,
+          this.level,
+          this.player
+        );
+        if (hazardHit && this.player.onHazardHit()) {
+          this.hazardFlashAlpha = 0.35;
+          this.particles.spawnTrail(this.player.x, this.player.y - 20, true);
+        }
+        if (this.hazardFlashAlpha > 0) {
+          this.hazardFlashAlpha = Math.max(0, this.hazardFlashAlpha - dt * 1.4);
+        }
+
         // Level objective: collect all seeds and stand on the final canopy platform before time expires
         const onFinalPlatform =
           this.player.grounded &&
@@ -1767,6 +2002,7 @@
       this.ctx.translate(-this.cameraOffsetX * 0.35, -this.cameraOffsetY * 0.35);
       this.platforms.render(this.ctx);
       this.seeds.render(this.ctx, this.elapsedTime);
+      this.hazards.render(this.ctx, this.elapsedTime);
       this.particles.render(this.ctx, this.elapsedTime);
 
       if (this.state !== GameState.TITLE) {
@@ -1780,6 +2016,10 @@
       // Smooth sunlit transition overlay on level advance
       if (this.transitionAlpha > 0) {
         this.ctx.fillStyle = `rgba(226, 246, 178, ${this.transitionAlpha.toFixed(3)})`;
+        this.ctx.fillRect(0, 0, this.width, this.height);
+      }
+      if (this.hazardFlashAlpha > 0) {
+        this.ctx.fillStyle = `rgba(232, 84, 64, ${this.hazardFlashAlpha.toFixed(3)})`;
         this.ctx.fillRect(0, 0, this.width, this.height);
       }
       if (this.transitionTimer > 0) {
