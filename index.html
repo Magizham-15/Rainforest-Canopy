@@ -36,18 +36,42 @@
           Drift through sunlit mist, swaying vines, and layered emerald treetops.
         </p>
 
-        <button id="startButton" class="btn btn--primary" type="button">
-          <span>Start Game</span>
-          <svg class="btn-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M5 12H19M13 6L19 12L13 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-        </button>
+        <div class="button-row" style="margin-bottom: 0.9rem;">
+          <button id="startButton" class="btn btn--primary" type="button">
+            <span>Start Game</span>
+            <svg class="btn-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M5 12H19M13 6L19 12L13 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="button-row">
+          <button id="instructionsButton" class="btn btn--secondary" type="button">Instructions</button>
+          <button id="menuMuteButton" class="btn btn--secondary" type="button">Sound: On</button>
+        </div>
 
         <div class="controls-preview" aria-label="Controls">
           <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</span>
           <span><kbd>Space</kbd> Glide Boost</span>
           <span><kbd>P</kbd> Pause</span>
         </div>
+      </div>
+    </section>
+
+    <!-- Instructions Overlay -->
+    <section id="instructionsOverlay" class="overlay" aria-labelledby="instructionsTitle" aria-hidden="true">
+      <div class="title-card">
+        <h2 id="instructionsTitle" class="pause-title">How to Play</h2>
+        <p class="game-subtitle" style="margin-bottom: 1.1rem;">
+          Collect all glowing seeds and reach the final canopy platform before the timer expires.
+        </p>
+        <div class="controls-preview" style="margin-top: 0; margin-bottom: 1.5rem; text-align: left; flex-direction: column; gap: 0.55rem;">
+          <span><kbd>A</kbd> / <kbd>D</kbd> or <kbd>Arrows</kbd> — Move left and right</span>
+          <span><kbd>Space</kbd> / <kbd>W</kbd> / <kbd>Up</kbd> — Jump (hold for higher jump)</span>
+          <span><kbd>P</kbd> / <kbd>Esc</kbd> — Pause &middot; <kbd>M</kbd> — Toggle Sound &middot; <kbd>R</kbd> — Restart</span>
+          <span>Watch out for moving thorny vines, falling branches, slippery leaves, and disappearing platforms in Level 2!</span>
+        </div>
+        <button id="closeInstructionsButton" class="btn btn--primary" type="button">Back to Menu</button>
       </div>
     </section>
 

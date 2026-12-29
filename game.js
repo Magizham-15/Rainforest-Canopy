@@ -2015,6 +2015,7 @@
       this.ctx = this.canvas.getContext("2d");
 
       this.titleOverlay = document.getElementById("titleOverlay");
+      this.instructionsOverlay = document.getElementById("instructionsOverlay");
       this.levelCompleteOverlay = document.getElementById("levelCompleteOverlay");
       this.levelCompleteTitle = document.getElementById("levelCompleteTitle");
       this.levelCompleteScore = document.getElementById("levelCompleteScore");
@@ -2031,6 +2032,9 @@
       this.hudStatus = document.getElementById("hudStatus");
 
       this.startButton = document.getElementById("startButton");
+      this.instructionsButton = document.getElementById("instructionsButton");
+      this.closeInstructionsButton = document.getElementById("closeInstructionsButton");
+      this.menuMuteButton = document.getElementById("menuMuteButton");
       this.continueButton = document.getElementById("continueButton");
       this.retryButton = document.getElementById("retryButton");
       this.timeUpMenuButton = document.getElementById("timeUpMenuButton");
@@ -2084,6 +2088,9 @@
 
     bindUI() {
       this.startButton.addEventListener("click", () => this.startGame());
+      this.instructionsButton.addEventListener("click", () => this.toggleInstructions(true));
+      this.closeInstructionsButton.addEventListener("click", () => this.toggleInstructions(false));
+      this.menuMuteButton.addEventListener("click", () => this.toggleMute());
       this.continueButton.addEventListener("click", () => this.advanceToNextLevel());
       this.retryButton.addEventListener("click", () => this.retryCurrentLevel());
       this.timeUpMenuButton.addEventListener("click", () => this.returnToTitle());
@@ -2151,11 +2158,28 @@
       this.canvas.focus({ preventScroll: true });
     }
 
+    toggleInstructions(show) {
+      if (this.instructionsOverlay) {
+        this.instructionsOverlay.classList.toggle("overlay--visible", show);
+        this.instructionsOverlay.setAttribute("aria-hidden", String(!show));
+      }
+      if (this.titleOverlay) {
+        this.titleOverlay.classList.toggle("overlay--visible", !show);
+        this.titleOverlay.setAttribute("aria-hidden", String(show));
+      }
+    }
+
     toggleMute() {
       const muted = this.audio.toggleMute();
+      const label = muted ? "Sound: Off" : "Sound: On";
+      const aria = muted ? "Unmute audio" : "Mute audio";
       if (this.muteButton) {
-        this.muteButton.textContent = muted ? "Sound: Off" : "Sound: On";
-        this.muteButton.setAttribute("aria-label", muted ? "Unmute audio" : "Mute audio");
+        this.muteButton.textContent = label;
+        this.muteButton.setAttribute("aria-label", aria);
+      }
+      if (this.menuMuteButton) {
+        this.menuMuteButton.textContent = label;
+        this.menuMuteButton.setAttribute("aria-label", aria);
       }
     }
 
