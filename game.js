@@ -842,9 +842,14 @@
         {
           type: "branch",
           x: width * 0.18,
+          baseX: width * 0.18,
           y: groundY - 228,
           width: Math.max(88, width * 0.11),
           height: 18,
+          isMoving: true,
+          moveRange: Math.min(65, width * 0.07),
+          moveSpeed: 1.4,
+          dx: 0,
         },
         {
           type: "leaf",
@@ -853,6 +858,10 @@
           width: Math.max(82, width * 0.095),
           height: 16,
           isSlippery: true,
+          isDisappearing: true,
+          solid: true,
+          disappearTimer: 0,
+          respawnTimer: 0,
         },
         {
           type: "leaf",
@@ -865,8 +874,54 @@
       ].filter((p) => p.y > 70);
     }
 
+    update(dt, time, standingPlatform) {
+      for (const p of this.platforms) {
+        if (p.isMoving) {
+          const prevX = p.x;
+          p.x = p.baseX + Math.sin(time * p.moveSpeed) * p.moveRange;
+          p.dx = p.x - prevX;
+        } else {
+          p.dx = 0;
+        }
+
+        if (p.isDisappearing) {
+          if (p.solid) {
+            if (standingPlatform === p && p.disappearTimer === 0) {
+              p.disappearTimer = 0.85;
+            }
+            if (p.disappearTimer > 0) {
+              p.disappearTimer -= dt;
+              if (p.disappearTimer <= 0) {
+                p.disappearTimer = 0;
+                p.solid = false;
+                p.respawnTimer = 2.2;
+              }
+            }
+          } else {
+            p.respawnTimer -= dt;
+            if (p.respawnTimer <= 0) {
+              p.respawnTimer = 0;
+              p.solid = true;
+            }
+          }
+        }
+      }
+    }
+
     render(ctx) {
       for (const p of this.platforms) {
+        if (p.isMoving) {
+          ctx.save();
+          ctx.strokeStyle = "rgba(216, 239, 139, 0.22)";
+          ctx.setLineDash([4, 4]);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(p.baseX - p.moveRange + p.width * 0.5, p.y + p.height * 0.5);
+          ctx.lineTo(p.baseX + p.moveRange + p.width * 0.5, p.y + p.height * 0.5);
+          ctx.stroke();
+          ctx.restore();
+        }
+
         if (p.type === "branch") {
           this.drawBranchPlatform(ctx, p);
         } else if (p.type === "wood") {
@@ -944,16 +999,43 @@
 
     drawLeafPlatform(ctx, p) {
       ctx.save();
-      const cx = p.x + p.width * 0.5;
+      if (p.isDisappearing && !p.solid) {
+        // Faint ghost outline while disappeared
+        ctx.strokeStyle = "rgba(180, 235, 160, 0.3)";
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.ellipse(
+          p.x + p.width * 0.5,
+          p.y + p.height * 0.45,
+          p.width * 0.5,
+          p.height * 0.58,
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.stroke();
+        ctx.restore();
+        return;
+      }
+
+      const shakeX =
+        p.isDisappearing && p.disappearTimer > 0
+          ? Math.sin(p.disappearTimer * 48) * 3
+          : 0;
+      const cx = p.x + p.width * 0.5 + shakeX;
       const cy = p.y + p.height * 0.45;
+      if (p.isDisappearing && p.disappearTimer > 0) {
+        ctx.globalAlpha = Math.max(0.35, p.disappearTimer / 0.85);
+      }
       const grad = ctx.createLinearGradient(p.x, p.y, p.x + p.width, p.y + p.height);
       grad.addColorStop(0, "#4ea854");
       grad.addColorStop(0.5, "#74c965");
       grad.addColorStop(1, "#3d8c49");
 
       ctx.fillStyle = grad;
-      ctx.strokeStyle = "#22592c";
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = p.isDisappearing ? "#f1d97c" : "#22592c";
+      ctx.lineWidth = p.isDisappearing ? 1.8 : 1.5;
       ctx.beginPath();
       ctx.ellipse(cx, cy, p.width * 0.5, p.height * 0.58, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -1474,6 +1556,11 @@
         this.vy = Math.min(CONFIG.player.maxFallSpeed, this.vy + grav * dt);
       }
 
+      // Carry player along with a moving branch if standing on one
+      if (this.grounded && this.standingPlatform?.dx) {
+        this.x += this.standingPlatform.dx;
+      }
+
       // Integrate position
       this.x += this.vx * dt;
       this.y += this.vy * dt;
@@ -1484,6 +1571,7 @@
       if (this.vy >= 0) {
         const footHalfWidth = 11;
         for (const p of platforms) {
+          if (p.solid === false) continue;
           const withinX =
             this.x + footHalfWidth > p.x && this.x - footHalfWidth < p.x + p.width;
           if (withinX && prevY <= p.y + 4 && this.y >= p.y) {
@@ -1969,6 +2057,7 @@
       this.particles.update(dt, this.elapsedTime);
 
       if (this.state === GameState.PLAYING) {
+        this.platforms.update(dt, this.elapsedTime, this.player.standingPlatform);
         this.player.update(
           dt,
           this.input,
