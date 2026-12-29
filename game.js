@@ -154,7 +154,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     4. RainforestBackground — Procedural Layered Canopy Scene
+     4. RainforestBackground — Procedural Layered Canopy & Waterfall Scene
      ------------------------------------------------------------------------ */
   class RainforestBackground {
     constructor() {
@@ -162,6 +162,7 @@
       this.height = 0;
       this.farTrees = [];
       this.midTrees = [];
+      this.waterfalls = [];
       this.vines = [];
       this.sunbeams = [];
       this.canopyClusters = [];
@@ -177,19 +178,39 @@
       const w = this.width;
       const h = this.height;
 
+      // Distant waterfalls nestled in the misty valley cliffs
+      this.waterfalls = [
+        {
+          x: w * 0.27,
+          topY: h * 0.34,
+          bottomY: h * 0.72,
+          width: Math.max(18, w * 0.022),
+          speed: 1.15,
+          phase: 0.4,
+        },
+        {
+          x: w * 0.74,
+          topY: h * 0.29,
+          bottomY: h * 0.68,
+          width: Math.max(24, w * 0.028),
+          speed: 0.95,
+          phase: 2.1,
+        },
+      ];
+
       // Distant soft trunk silhouettes
-      const farCount = Math.max(8, Math.ceil(w / 145));
+      const farCount = Math.max(10, Math.ceil(w / 130));
       this.farTrees = Array.from({ length: farCount }, (_, i) => {
         const r1 = MathUtils.seeded(i + 1.3);
         const r2 = MathUtils.seeded(i + 17.9);
         return {
           x: (i / farCount) * w + (r1 - 0.5) * 90,
-          width: 24 + r2 * 44,
+          width: 22 + r2 * 40,
           lean: (r1 - 0.5) * 28,
         };
       });
 
-      // Mid-ground rainforest trunks with slight parallax
+      // Mid-ground tall rainforest trunks with branches & leafy crowns
       const midCount = Math.max(6, Math.ceil(w / 220));
       this.midTrees = Array.from({ length: midCount }, (_, i) => {
         const r1 = MathUtils.seeded(i + 41.2);
@@ -198,19 +219,20 @@
           x: (i / midCount) * w + (r1 - 0.5) * 110,
           width: 44 + r2 * 64,
           lean: (r1 - 0.5) * 48,
-          branchY: h * (0.18 + r2 * 0.34),
+          branchY: h * (0.2 + r2 * 0.32),
           branchSide: r1 > 0.5 ? 1 : -1,
+          hasSecondaryBranch: r2 > 0.4,
         };
       });
 
       // Hanging vines / lianas from the upper canopy
-      const vineCount = Math.max(7, Math.ceil(w / 160));
+      const vineCount = Math.max(8, Math.ceil(w / 145));
       this.vines = Array.from({ length: vineCount }, (_, i) => {
         const r1 = MathUtils.seeded(i + 91.5);
         const r2 = MathUtils.seeded(i + 112.1);
         return {
           anchorX: (i + 0.3 + r1 * 0.5) * (w / vineCount),
-          length: h * (0.24 + r2 * 0.42),
+          length: h * (0.22 + r2 * 0.44),
           swayAmp: 8 + r1 * 18,
           swaySpeed: 0.65 + r2 * 0.65,
           phase: r1 * Math.PI * 2,
@@ -233,7 +255,7 @@
       });
 
       // Upper canopy leaf clusters framing the top border
-      const clusterCount = Math.max(10, Math.ceil(w / 115));
+      const clusterCount = Math.max(11, Math.ceil(w / 110));
       this.canopyClusters = Array.from({ length: clusterCount }, (_, i) => {
         const r1 = MathUtils.seeded(i + 205.8);
         const r2 = MathUtils.seeded(i + 244.6);
@@ -253,10 +275,11 @@
 
       this.drawSkyGradient(ctx, w, h);
       this.drawSunGlow(ctx, w, h, time);
+      this.drawMistyHorizon(ctx, w, h, cameraOffsetX * 0.08);
+      this.drawWaterfalls(ctx, time, cameraOffsetX * 0.12);
       this.drawSunbeams(ctx, w, h, time, cameraOffsetX);
-      this.drawMistyHorizon(ctx, w, h, cameraOffsetX * 0.12);
       this.drawFarTrees(ctx, w, h, cameraOffsetX * 0.2);
-      this.drawAtmosphericMist(ctx, w, h, 0.28, h * 0.55);
+      this.drawAtmosphericMist(ctx, w, h, 0.3, h * 0.52);
       this.drawMidTrees(ctx, w, h, cameraOffsetX * 0.42, cameraOffsetY * 0.12);
       this.drawVines(ctx, time, cameraOffsetX * 0.52);
       this.drawGroundCanopy(ctx, w, h, time, cameraOffsetX * 0.65);
@@ -280,12 +303,60 @@
       const glowY = h * 0.12;
       const radius = Math.max(w, h) * 0.55;
       const sun = ctx.createRadialGradient(glowX, glowY, 10, glowX, glowY, radius);
-      sun.addColorStop(0, "rgba(232, 244, 166, 0.34)");
-      sun.addColorStop(0.25, "rgba(164, 219, 134, 0.16)");
+      sun.addColorStop(0, "rgba(232, 244, 166, 0.36)");
+      sun.addColorStop(0.25, "rgba(164, 219, 134, 0.17)");
       sun.addColorStop(0.6, "rgba(56, 132, 92, 0.05)");
       sun.addColorStop(1, "rgba(10, 34, 26, 0)");
       ctx.fillStyle = sun;
       ctx.fillRect(0, 0, w, h);
+    }
+
+    drawWaterfalls(ctx, time, offsetX) {
+      ctx.save();
+      for (const wf of this.waterfalls) {
+        const x = wf.x - offsetX;
+        const height = wf.bottomY - wf.topY;
+
+        // Soft vertical water ribbon
+        const waterGrad = ctx.createLinearGradient(x, wf.topY, x, wf.bottomY);
+        waterGrad.addColorStop(0, "rgba(195, 240, 232, 0.35)");
+        waterGrad.addColorStop(0.5, "rgba(155, 224, 214, 0.22)");
+        waterGrad.addColorStop(1, "rgba(140, 210, 200, 0.04)");
+
+        ctx.fillStyle = waterGrad;
+        ctx.fillRect(x - wf.width * 0.5, wf.topY, wf.width, height);
+
+        // Animated cascading foam streaks
+        ctx.strokeStyle = "rgba(230, 250, 245, 0.35)";
+        ctx.lineWidth = 2;
+        for (let s = 0; s < 3; s++) {
+          const sx = x + (s - 1) * (wf.width * 0.24);
+          const progress = ((time * wf.speed + wf.phase + s * 0.33) % 1);
+          const sy = wf.topY + progress * (height - 28);
+          ctx.beginPath();
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(sx, Math.min(wf.bottomY, sy + 26));
+          ctx.stroke();
+        }
+
+        // Misty splash plume at the base
+        const mistRadius = wf.width * 1.9 + Math.sin(time * 2 + wf.phase) * 4;
+        const mist = ctx.createRadialGradient(
+          x,
+          wf.bottomY,
+          2,
+          x,
+          wf.bottomY,
+          mistRadius
+        );
+        mist.addColorStop(0, "rgba(214, 245, 236, 0.28)");
+        mist.addColorStop(1, "rgba(160, 218, 204, 0)");
+        ctx.fillStyle = mist;
+        ctx.beginPath();
+        ctx.arc(x, wf.bottomY, mistRadius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     drawSunbeams(ctx, w, h, time, offsetX) {
