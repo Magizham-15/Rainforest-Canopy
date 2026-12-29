@@ -1703,7 +1703,7 @@
       return true;
     }
 
-    update(dt, input, width, height, particles, platforms = [], audio = null) {
+    update(dt, input, width, height, particles, platforms = [], audio = null, allowFallOut = false) {
       this.animTime += dt;
       if (this.invulnTimer > 0) {
         this.invulnTimer = Math.max(0, this.invulnTimer - dt);
@@ -1792,8 +1792,8 @@
         }
       }
 
-      // Ground collision
-      if (!this.grounded && this.y >= groundY) {
+      // Ground collision (Level 1 has a safe canopy floor; Level 2+ allows falling out of bounds)
+      if (!allowFallOut && !this.grounded && this.y >= groundY) {
         this.y = groundY;
         this.vy = 0;
         this.grounded = true;
@@ -2020,6 +2020,7 @@
       this.levelCompleteScore = document.getElementById("levelCompleteScore");
       this.levelCompleteSeeds = document.getElementById("levelCompleteSeeds");
       this.timeUpOverlay = document.getElementById("timeUpOverlay");
+      this.timeUpReason = document.getElementById("timeUpReason");
       this.timeUpScore = document.getElementById("timeUpScore");
       this.pauseOverlay = document.getElementById("pauseOverlay");
       this.hud = document.getElementById("gameHud");
@@ -2206,7 +2207,10 @@
       this.canvas.focus({ preventScroll: true });
     }
 
-    showTimeUp() {
+    showTimeUp(reason = "Time's up! The canopy mist closed in.") {
+      if (this.timeUpReason) {
+        this.timeUpReason.textContent = reason;
+      }
       if (this.timeUpScore) {
         this.timeUpScore.textContent = `Score: ${this.score}`;
       }
@@ -2339,7 +2343,8 @@
           this.height,
           this.particles,
           this.platforms.platforms,
-          this.audio
+          this.audio,
+          this.level >= 2
         );
 
         this.timeRemaining = Math.max(0, this.timeRemaining - dt);
@@ -2382,7 +2387,10 @@
         ) {
           this.showLevelComplete();
         } else if (this.timeRemaining <= 0) {
-          this.showTimeUp();
+          this.showTimeUp("Time's up! The canopy mist closed in.");
+        } else if (this.level >= 2 && this.player.y > this.height + 40) {
+          this.audio.playHazardHit();
+          this.showTimeUp("You fell out of the canopy!");
         }
 
         if (this.transitionAlpha > 0) {
