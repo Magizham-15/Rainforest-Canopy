@@ -1148,18 +1148,30 @@
     constructor() {
       this.vines = [];
       this.fallingBranches = [];
+      this.shiftingObstacles = [];
       this.spawnTimer = 2.5;
     }
 
     reset(width, height, level) {
       this.fallingBranches = [];
+      this.shiftingObstacles = [];
       this.spawnTimer = 2.4;
 
       if (level <= 1) {
-        // Keep Level 1 beginner-friendly with no thorny vines
+        // Keep Level 1 beginner-friendly with no thorny vines or shifting obstacles
         this.vines = [];
         return;
       }
+
+      this.shiftingObstacles = [
+        {
+          baseX: width * 0.5,
+          y: Math.max(140, height - 220),
+          rangeX: Math.min(95, width * 0.11),
+          speed: 1.15,
+          radius: 14,
+        },
+      ];
 
       this.vines = [
         {
@@ -1201,7 +1213,15 @@
         }
       }
 
-      // Spawn telegraphed falling branches (Level 2+)
+      // Update periodically shifting obstacles
+      for (const obs of this.shiftingObstacles) {
+        const ox = obs.baseX + Math.sin(time * obs.speed) * obs.rangeX;
+        if (Math.hypot(px - ox, py - obs.y) < obs.radius + 14) {
+          hit = true;
+        }
+      }
+
+      // Spawn telegraphed falling branches/leaves (Level 2+)
       if (level >= 2) {
         this.spawnTimer -= dt;
         if (this.spawnTimer <= 0) {
@@ -1272,6 +1292,32 @@
           ctx.arc(tx, ty, 3.5, 0, Math.PI * 2);
           ctx.fill();
         }
+        ctx.restore();
+      }
+
+      // Render periodically shifting obstacles with predictable track & warning
+      for (const obs of this.shiftingObstacles) {
+        const ox = obs.baseX + Math.sin(time * obs.speed) * obs.rangeX;
+
+        ctx.save();
+        // Track indicator
+        ctx.strokeStyle = "rgba(248, 180, 76, 0.35)";
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(obs.baseX - obs.rangeX, obs.y);
+        ctx.lineTo(obs.baseX + obs.rangeX, obs.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Shifting spiky canopy pod
+        ctx.fillStyle = "#5c242b";
+        ctx.strokeStyle = "#f06a50";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(ox, obs.y, obs.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
         ctx.restore();
       }
 
