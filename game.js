@@ -921,6 +921,151 @@
   }
 
   /* ------------------------------------------------------------------------
+     5c. SeedManager — Collectible Glowing Seeds & Collection Animations
+     ------------------------------------------------------------------------ */
+  class SeedManager {
+    constructor() {
+      this.seeds = [];
+      this.bursts = [];
+    }
+
+    spawnFromPlatforms(platforms) {
+      this.seeds = [];
+      this.bursts = [];
+
+      platforms.forEach((p, idx) => {
+        // Place 1 or 2 seeds per platform for varied canopy placements
+        const count = p.width >= 120 && idx % 2 === 0 ? 2 : 1;
+        for (let i = 0; i < count; i++) {
+          const ratio = count === 1 ? 0.5 : i === 0 ? 0.3 : 0.7;
+          this.seeds.push({
+            x: p.x + p.width * ratio,
+            baseY: p.y - 22,
+            y: p.y - 22,
+            radius: 9,
+            phase: idx * 1.1 + i * 0.8,
+          });
+        }
+      });
+    }
+
+    update(dt, time, player) {
+      let collectedCount = 0;
+      const playerCenterX = player.x;
+      const playerCenterY = player.y - 24;
+      const hitRadius = 24;
+
+      for (let i = this.seeds.length - 1; i >= 0; i--) {
+        const seed = this.seeds[i];
+        seed.y = seed.baseY + Math.sin(time * 3.2 + seed.phase) * 5;
+
+        const dist = Math.hypot(playerCenterX - seed.x, playerCenterY - seed.y);
+        if (dist <= hitRadius + seed.radius) {
+          this.spawnBurst(seed.x, seed.y);
+          this.seeds.splice(i, 1);
+          collectedCount += 1;
+        }
+      }
+
+      for (let i = this.bursts.length - 1; i >= 0; i--) {
+        const b = this.bursts[i];
+        b.life -= dt;
+        b.y -= 28 * dt;
+        for (const spark of b.sparks) {
+          spark.x += spark.vx * dt;
+          spark.y += spark.vy * dt;
+        }
+        if (b.life <= 0) {
+          this.bursts.splice(i, 1);
+        }
+      }
+
+      return collectedCount;
+    }
+
+    spawnBurst(x, y) {
+      const sparks = Array.from({ length: 10 }, (_, i) => {
+        const angle = (i / 10) * Math.PI * 2 + Math.random() * 0.3;
+        const speed = MathUtils.randomRange(45, 95);
+        return {
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          radius: MathUtils.randomRange(2, 3.8),
+        };
+      });
+      this.bursts.push({
+        x,
+        y,
+        life: 0.65,
+        maxLife: 0.65,
+        sparks,
+      });
+    }
+
+    render(ctx, time) {
+      // Render glowing seeds
+      for (const seed of this.seeds) {
+        const pulse = 0.78 + 0.22 * Math.sin(time * 4 + seed.phase);
+        const auraRadius = 24 * pulse;
+
+        ctx.save();
+        ctx.translate(seed.x, seed.y);
+
+        // Bioluminescent aura
+        const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, auraRadius);
+        aura.addColorStop(0, "rgba(255, 245, 168, 0.75)");
+        aura.addColorStop(0.5, "rgba(176, 238, 118, 0.28)");
+        aura.addColorStop(1, "rgba(176, 238, 118, 0)");
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Seed body
+        const bodyGrad = ctx.createRadialGradient(-2, -3, 1, 0, 0, seed.radius);
+        bodyGrad.addColorStop(0, "#fffbe0");
+        bodyGrad.addColorStop(0.55, "#e6eb78");
+        bodyGrad.addColorStop(1, "#62c468");
+        ctx.fillStyle = bodyGrad;
+        ctx.beginPath();
+        ctx.ellipse(0, 1, 6.5, 8.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tiny sprout tip
+        ctx.strokeStyle = "#d8ef8b";
+        ctx.lineWidth = 1.8;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(0, -7);
+        ctx.quadraticCurveTo(4, -12, 7, -10);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      // Render collection bursts
+      for (const b of this.bursts) {
+        const alpha = Math.max(0, b.life / b.maxLife);
+        ctx.save();
+        ctx.fillStyle = `rgba(246, 232, 140, ${alpha.toFixed(3)})`;
+        for (const spark of b.sparks) {
+          ctx.beginPath();
+          ctx.arc(spark.x, spark.y, spark.radius * alpha, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.font = "bold 14px 'Segoe UI', system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = `rgba(248, 244, 176, ${alpha.toFixed(3)})`;
+        ctx.fillText("+10", b.x, b.y - 8);
+        ctx.restore();
+      }
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      6. CanopyExplorer — Illustrated 2D Forest Explorer with State & Physics
      ------------------------------------------------------------------------ */
   class CanopyExplorer {
@@ -1240,6 +1385,7 @@
       this.pauseOverlay = document.getElementById("pauseOverlay");
       this.hud = document.getElementById("gameHud");
       this.hudStatus = document.getElementById("hudStatus");
+      this.hudScore = document.getElementById("hudScore");
 
       this.startButton = document.getElementById("startButton");
       this.pauseButton = document.getElementById("pauseButton");
@@ -1249,10 +1395,12 @@
       this.input = new InputManager();
       this.background = new RainforestBackground();
       this.platforms = new PlatformManager();
+      this.seeds = new SeedManager();
       this.particles = new AmbientParticles();
       this.player = new CanopyExplorer();
 
       this.state = GameState.TITLE;
+      this.score = 0;
       this.width = 0;
       this.height = 0;
       this.elapsedTime = 0;
@@ -1301,6 +1449,9 @@
 
       this.background.resize(width, height);
       this.platforms.resize(width, height);
+      if (this.state === GameState.TITLE) {
+        this.seeds.spawnFromPlatforms(this.platforms.platforms);
+      }
       this.particles.resize(width, height);
 
       if (this.player.x === 0 && this.player.y === 0) {
@@ -1322,9 +1473,18 @@
 
     startGame() {
       if (this.state === GameState.PLAYING) return;
+      this.score = 0;
+      this.updateScoreHud();
+      this.seeds.spawnFromPlatforms(this.platforms.platforms);
       this.player.reset(this.width, this.height);
       this.setState(GameState.PLAYING);
       this.canvas.focus({ preventScroll: true });
+    }
+
+    updateScoreHud() {
+      if (this.hudScore) {
+        this.hudScore.textContent = `Score: ${this.score}`;
+      }
     }
 
     returnToTitle() {
@@ -1379,6 +1539,9 @@
       if (this.input.wasPressed("KeyP", "Escape")) {
         this.togglePause();
       } else if (this.state === GameState.PLAYING && this.input.wasPressed("KeyR")) {
+        this.score = 0;
+        this.updateScoreHud();
+        this.seeds.spawnFromPlatforms(this.platforms.platforms);
         this.player.reset(this.width, this.height);
       }
     }
@@ -1403,6 +1566,12 @@
           this.particles,
           this.platforms.platforms
         );
+
+        const collected = this.seeds.update(dt, this.elapsedTime, this.player);
+        if (collected > 0) {
+          this.score += collected * 10;
+          this.updateScoreHud();
+        }
 
         const targetOffsetX = (this.player.x - this.width * 0.5) * 0.08;
         const targetOffsetY = (this.player.y - this.height * 0.5) * 0.08;
@@ -1432,6 +1601,7 @@
         this.cameraOffsetY
       );
       this.platforms.render(this.ctx);
+      this.seeds.render(this.ctx, this.elapsedTime);
       this.particles.render(this.ctx, this.elapsedTime);
 
       if (this.state !== GameState.TITLE) {
