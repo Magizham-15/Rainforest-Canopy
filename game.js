@@ -756,6 +756,166 @@
   }
 
   /* ------------------------------------------------------------------------
+     5b. PlatformManager — Canopy Branches, Wooden Surfaces & Large Leaves
+     ------------------------------------------------------------------------ */
+  class PlatformManager {
+    constructor() {
+      this.platforms = [];
+    }
+
+    resize(width, height) {
+      const groundY = Math.max(120, height - CONFIG.player.groundOffset);
+      // Arrange platforms at reachable heights (~85-105px apart) across the screen
+      this.platforms = [
+        {
+          type: "branch",
+          x: width * 0.1,
+          y: groundY - 95,
+          width: Math.max(115, width * 0.16),
+          height: 18,
+        },
+        {
+          type: "leaf",
+          x: width * 0.38,
+          y: groundY - 125,
+          width: Math.max(110, width * 0.15),
+          height: 16,
+        },
+        {
+          type: "wood",
+          x: width * 0.68,
+          y: groundY - 105,
+          width: Math.max(120, width * 0.17),
+          height: 18,
+        },
+        {
+          type: "wood",
+          x: width * 0.22,
+          y: groundY - 205,
+          width: Math.max(115, width * 0.16),
+          height: 18,
+        },
+        {
+          type: "branch",
+          x: width * 0.54,
+          y: groundY - 225,
+          width: Math.max(125, width * 0.18),
+          height: 18,
+        },
+        {
+          type: "leaf",
+          x: width * 0.78,
+          y: groundY - 295,
+          width: Math.max(105, width * 0.14),
+          height: 16,
+        },
+        {
+          type: "leaf",
+          x: width * 0.38,
+          y: groundY - 315,
+          width: Math.max(115, width * 0.16),
+          height: 16,
+        },
+      ].filter((p) => p.y > 70);
+    }
+
+    render(ctx) {
+      for (const p of this.platforms) {
+        if (p.type === "branch") {
+          this.drawBranchPlatform(ctx, p);
+        } else if (p.type === "wood") {
+          this.drawWoodPlatform(ctx, p);
+        } else {
+          this.drawLeafPlatform(ctx, p);
+        }
+      }
+    }
+
+    drawBranchPlatform(ctx, p) {
+      ctx.save();
+      // Bark body
+      const grad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.height);
+      grad.addColorStop(0, "#4b3626");
+      grad.addColorStop(1, "#2a1d14");
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "#1a110b";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.width, p.height, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      // Mossy top highlight
+      ctx.fillStyle = "#5aa454";
+      ctx.beginPath();
+      ctx.roundRect(p.x + 6, p.y, p.width - 12, 5.5, 4);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    drawWoodPlatform(ctx, p) {
+      ctx.save();
+      // Rope/vine ties at ends
+      ctx.strokeStyle = "#3a6b42";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(p.x + 14, p.y + 2);
+      ctx.lineTo(p.x + 14, p.y - 12);
+      ctx.moveTo(p.x + p.width - 14, p.y + 2);
+      ctx.lineTo(p.x + p.width - 14, p.y - 12);
+      ctx.stroke();
+
+      // Wooden plank surface
+      const grad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.height);
+      grad.addColorStop(0, "#a87344");
+      grad.addColorStop(1, "#6e4726");
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "#382210";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.width, p.height, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle plank grain
+      ctx.strokeStyle = "rgba(56, 34, 16, 0.45)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(p.x + 8, p.y + p.height * 0.5);
+      ctx.lineTo(p.x + p.width - 8, p.y + p.height * 0.5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawLeafPlatform(ctx, p) {
+      ctx.save();
+      const cx = p.x + p.width * 0.5;
+      const cy = p.y + p.height * 0.45;
+      const grad = ctx.createLinearGradient(p.x, p.y, p.x + p.width, p.y + p.height);
+      grad.addColorStop(0, "#4ea854");
+      grad.addColorStop(0.5, "#74c965");
+      grad.addColorStop(1, "#3d8c49");
+
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "#22592c";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, p.width * 0.5, p.height * 0.58, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Central leaf vein
+      ctx.strokeStyle = "rgba(210, 244, 160, 0.55)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(p.x + 10, cy);
+      ctx.lineTo(p.x + p.width - 10, cy);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      6. CanopyExplorer — Illustrated 2D Forest Explorer with State & Physics
      ------------------------------------------------------------------------ */
   class CanopyExplorer {
@@ -789,9 +949,10 @@
       this.trailTimer = 0;
     }
 
-    update(dt, input, width, height, particles) {
+    update(dt, input, width, height, particles, platforms = []) {
       this.animTime += dt;
       const groundY = this.getGroundY(height);
+      const prevY = this.y;
 
       // Horizontal movement input
       let moveX = 0;
@@ -826,9 +987,25 @@
       // Integrate position
       this.x += this.vx * dt;
       this.y += this.vy * dt;
+      this.grounded = false;
+
+      // One-way canopy platform collision (land safely from above)
+      if (this.vy >= 0) {
+        const footHalfWidth = 11;
+        for (const p of platforms) {
+          const withinX =
+            this.x + footHalfWidth > p.x && this.x - footHalfWidth < p.x + p.width;
+          if (withinX && prevY <= p.y + 4 && this.y >= p.y) {
+            this.y = p.y;
+            this.vy = 0;
+            this.grounded = true;
+            break;
+          }
+        }
+      }
 
       // Ground collision
-      if (this.y >= groundY) {
+      if (!this.grounded && this.y >= groundY) {
         this.y = groundY;
         this.vy = 0;
         this.grounded = true;
@@ -1047,6 +1224,7 @@
 
       this.input = new InputManager();
       this.background = new RainforestBackground();
+      this.platforms = new PlatformManager();
       this.particles = new AmbientParticles();
       this.player = new CanopyExplorer();
 
@@ -1098,6 +1276,7 @@
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       this.background.resize(width, height);
+      this.platforms.resize(width, height);
       this.particles.resize(width, height);
 
       if (this.player.x === 0 && this.player.y === 0) {
@@ -1192,7 +1371,14 @@
       this.particles.update(dt, this.elapsedTime);
 
       if (this.state === GameState.PLAYING) {
-        this.player.update(dt, this.input, this.width, this.height, this.particles);
+        this.player.update(
+          dt,
+          this.input,
+          this.width,
+          this.height,
+          this.particles,
+          this.platforms.platforms
+        );
 
         const targetOffsetX = (this.player.x - this.width * 0.5) * 0.08;
         const targetOffsetY = (this.player.y - this.height * 0.5) * 0.08;
@@ -1221,6 +1407,7 @@
         this.cameraOffsetX,
         this.cameraOffsetY
       );
+      this.platforms.render(this.ctx);
       this.particles.render(this.ctx, this.elapsedTime);
 
       if (this.state !== GameState.TITLE) {
