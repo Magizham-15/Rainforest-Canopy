@@ -1004,9 +1004,9 @@
           },
           {
             type: "branch",
-            x: width * 0.25,
+            x: width * 0.4,
             y: groundY - 275,
-            width: Math.max(115, width * 0.15),
+            width: Math.max(125, width * 0.16),
             height: 18,
             isFinal: true,
           },
