@@ -22,6 +22,7 @@
     PLAYING: "playing",
     PAUSED: "paused",
     LEVEL_COMPLETE: "level_complete",
+    TIME_UP: "time_up",
   });
 
   const PlayerState = Object.freeze({
@@ -1805,6 +1806,8 @@
       this.levelCompleteTitle = document.getElementById("levelCompleteTitle");
       this.levelCompleteScore = document.getElementById("levelCompleteScore");
       this.levelCompleteSeeds = document.getElementById("levelCompleteSeeds");
+      this.timeUpOverlay = document.getElementById("timeUpOverlay");
+      this.timeUpScore = document.getElementById("timeUpScore");
       this.pauseOverlay = document.getElementById("pauseOverlay");
       this.hud = document.getElementById("gameHud");
       this.hudLevel = document.getElementById("hudLevel");
@@ -1815,6 +1818,8 @@
 
       this.startButton = document.getElementById("startButton");
       this.continueButton = document.getElementById("continueButton");
+      this.retryButton = document.getElementById("retryButton");
+      this.timeUpMenuButton = document.getElementById("timeUpMenuButton");
       this.pauseButton = document.getElementById("pauseButton");
       this.resumeButton = document.getElementById("resumeButton");
       this.titleButton = document.getElementById("titleButton");
@@ -1864,6 +1869,8 @@
     bindUI() {
       this.startButton.addEventListener("click", () => this.startGame());
       this.continueButton.addEventListener("click", () => this.advanceToNextLevel());
+      this.retryButton.addEventListener("click", () => this.retryCurrentLevel());
+      this.timeUpMenuButton.addEventListener("click", () => this.returnToTitle());
       this.pauseButton.addEventListener("click", () => this.togglePause());
       this.resumeButton.addEventListener("click", () => this.setState(GameState.PLAYING));
       this.titleButton.addEventListener("click", () => this.returnToTitle());
@@ -1942,10 +1949,14 @@
       this.setState(GameState.LEVEL_COMPLETE);
     }
 
+    getLevelDuration(level) {
+      return level === 1 ? 60 : 45;
+    }
+
     advanceToNextLevel() {
       this.level += 1;
       this.collectedSeedsInLevel = 0;
-      this.timeRemaining = 60;
+      this.timeRemaining = this.getLevelDuration(this.level);
       this.platforms.resize(this.width, this.height, this.level);
       this.seeds.spawnFromPlatforms(this.platforms.platforms, this.level);
       this.hazards.reset(this.width, this.height, this.level);
@@ -1955,6 +1966,25 @@
       this.player.reset(this.width, this.height);
       this.setState(GameState.PLAYING);
       this.canvas.focus({ preventScroll: true });
+    }
+
+    retryCurrentLevel() {
+      this.collectedSeedsInLevel = 0;
+      this.timeRemaining = this.getLevelDuration(this.level);
+      this.platforms.resize(this.width, this.height, this.level);
+      this.seeds.spawnFromPlatforms(this.platforms.platforms, this.level);
+      this.hazards.reset(this.width, this.height, this.level);
+      this.updateHud();
+      this.player.reset(this.width, this.height);
+      this.setState(GameState.PLAYING);
+      this.canvas.focus({ preventScroll: true });
+    }
+
+    showTimeUp() {
+      if (this.timeUpScore) {
+        this.timeUpScore.textContent = `Score: ${this.score}`;
+      }
+      this.setState(GameState.TIME_UP);
     }
 
     updateHud() {
@@ -1992,6 +2022,7 @@
       const isPlaying = nextState === GameState.PLAYING;
       const isPaused = nextState === GameState.PAUSED;
       const isLevelComplete = nextState === GameState.LEVEL_COMPLETE;
+      const isTimeUp = nextState === GameState.TIME_UP;
 
       this.titleOverlay.classList.toggle("overlay--visible", isTitle);
       this.titleOverlay.setAttribute("aria-hidden", String(!isTitle));
@@ -1999,11 +2030,14 @@
       this.levelCompleteOverlay.classList.toggle("overlay--visible", isLevelComplete);
       this.levelCompleteOverlay.setAttribute("aria-hidden", String(!isLevelComplete));
 
+      this.timeUpOverlay.classList.toggle("overlay--visible", isTimeUp);
+      this.timeUpOverlay.setAttribute("aria-hidden", String(!isTimeUp));
+
       this.pauseOverlay.classList.toggle("overlay--visible", isPaused);
       this.pauseOverlay.setAttribute("aria-hidden", String(!isPaused));
 
       this.hud.classList.toggle("hud--visible", isPlaying || isPaused);
-      this.hud.setAttribute("aria-hidden", String(isTitle || isLevelComplete));
+      this.hud.setAttribute("aria-hidden", String(isTitle || isLevelComplete || isTimeUp));
 
       if (this.hudStatus) {
         this.hudStatus.textContent = isPaused ? "Paused" : "Exploring";
@@ -2032,6 +2066,13 @@
         return;
       }
 
+      if (this.state === GameState.TIME_UP) {
+        if (this.input.wasPressed("Enter", "Space")) {
+          this.retryCurrentLevel();
+        }
+        return;
+      }
+
       if (this.input.wasPressed("KeyP", "Escape")) {
         this.togglePause();
       } else if (this.state === GameState.PLAYING && this.input.wasPressed("KeyR")) {
@@ -2048,7 +2089,11 @@
     update(dt) {
       this.handleGlobalShortcuts();
 
-      if (this.state === GameState.PAUSED || this.state === GameState.LEVEL_COMPLETE) {
+      if (
+        this.state === GameState.PAUSED ||
+        this.state === GameState.LEVEL_COMPLETE ||
+        this.state === GameState.TIME_UP
+      ) {
         this.input.endFrame();
         return;
       }
@@ -2104,6 +2149,8 @@
           this.timeRemaining > 0
         ) {
           this.showLevelComplete();
+        } else if (this.timeRemaining <= 0) {
+          this.showTimeUp();
         }
 
         if (this.transitionAlpha > 0) {
