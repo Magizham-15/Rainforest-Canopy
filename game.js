@@ -808,56 +808,57 @@
         return;
       }
 
-      // Level 2+: Slightly more challenging platform gaps and varied heights
+      // Level 2+: Narrower landing areas, varying heights, and complex gaps
       this.platforms = [
         {
           type: "branch",
-          x: width * 0.1,
-          y: groundY - 95,
-          width: Math.max(115, width * 0.16),
+          x: width * 0.08,
+          y: groundY - 92,
+          width: Math.max(88, width * 0.11),
           height: 18,
         },
         {
           type: "leaf",
-          x: width * 0.38,
-          y: groundY - 125,
-          width: Math.max(110, width * 0.15),
+          x: width * 0.34,
+          y: groundY - 142,
+          width: Math.max(84, width * 0.1),
           height: 16,
           isSlippery: true,
         },
         {
           type: "wood",
-          x: width * 0.68,
-          y: groundY - 105,
-          width: Math.max(120, width * 0.17),
+          x: width * 0.72,
+          y: groundY - 118,
+          width: Math.max(92, width * 0.11),
           height: 18,
         },
         {
           type: "wood",
-          x: width * 0.22,
-          y: groundY - 205,
-          width: Math.max(115, width * 0.16),
+          x: width * 0.56,
+          y: groundY - 215,
+          width: Math.max(86, width * 0.1),
           height: 18,
         },
         {
           type: "branch",
-          x: width * 0.54,
-          y: groundY - 225,
-          width: Math.max(125, width * 0.18),
+          x: width * 0.18,
+          y: groundY - 228,
+          width: Math.max(88, width * 0.11),
           height: 18,
         },
         {
           type: "leaf",
-          x: width * 0.78,
-          y: groundY - 295,
-          width: Math.max(105, width * 0.14),
+          x: width * 0.8,
+          y: groundY - 285,
+          width: Math.max(82, width * 0.095),
           height: 16,
+          isSlippery: true,
         },
         {
           type: "leaf",
-          x: width * 0.38,
-          y: groundY - 315,
-          width: Math.max(115, width * 0.16),
+          x: width * 0.42,
+          y: groundY - 318,
+          width: Math.max(92, width * 0.11),
           height: 16,
           isFinal: true,
         },
@@ -988,23 +989,39 @@
       this.bursts = [];
     }
 
-    spawnFromPlatforms(platforms) {
+    spawnFromPlatforms(platforms, level = 1) {
       this.seeds = [];
       this.bursts = [];
 
+      if (level === 1) {
+        platforms.forEach((p, idx) => {
+          const count = p.width >= 120 && idx % 2 === 0 ? 2 : 1;
+          for (let i = 0; i < count; i++) {
+            const ratio = count === 1 ? 0.5 : i === 0 ? 0.3 : 0.7;
+            this.seeds.push({
+              x: p.x + p.width * ratio,
+              baseY: p.y - 22,
+              y: p.y - 22,
+              radius: 9,
+              phase: idx * 1.1 + i * 0.8,
+            });
+          }
+        });
+        return;
+      }
+
+      // Level 2+: Strategic seed placements (edges, high arcs, and side detours)
       platforms.forEach((p, idx) => {
-        // Place 1 or 2 seeds per platform for varied canopy placements
-        const count = p.width >= 120 && idx % 2 === 0 ? 2 : 1;
-        for (let i = 0; i < count; i++) {
-          const ratio = count === 1 ? 0.5 : i === 0 ? 0.3 : 0.7;
-          this.seeds.push({
-            x: p.x + p.width * ratio,
-            baseY: p.y - 22,
-            y: p.y - 22,
-            radius: 9,
-            phase: idx * 1.1 + i * 0.8,
-          });
-        }
+        if (p.isFinal) return; // Keep final platform clear as the summit goal
+        const edgeRatio = idx % 2 === 0 ? 0.2 : 0.82;
+        const arcOffset = idx % 3 === 1 ? -46 : -22;
+        this.seeds.push({
+          x: p.x + p.width * edgeRatio,
+          baseY: p.y + arcOffset,
+          y: p.y + arcOffset,
+          radius: 9,
+          phase: idx * 1.3,
+        });
       });
     }
 
@@ -1768,7 +1785,7 @@
       this.collectedSeedsInLevel = 0;
       this.timeRemaining = 60;
       this.platforms.resize(this.width, this.height, this.level);
-      this.seeds.spawnFromPlatforms(this.platforms.platforms);
+      this.seeds.spawnFromPlatforms(this.platforms.platforms, this.level);
       this.updateHud();
       this.player.reset(this.width, this.height);
       this.setState(GameState.PLAYING);
@@ -1796,7 +1813,7 @@
       this.collectedSeedsInLevel = 0;
       this.timeRemaining = 60;
       this.platforms.resize(this.width, this.height, this.level);
-      this.seeds.spawnFromPlatforms(this.platforms.platforms);
+      this.seeds.spawnFromPlatforms(this.platforms.platforms, this.level);
       this.hazards.reset(this.width, this.height, this.level);
       this.transitionAlpha = 0.45;
       this.transitionTimer = 1.4;
