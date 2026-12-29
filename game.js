@@ -2307,6 +2307,15 @@
 
     handleGlobalShortcuts() {
       if (this.state === GameState.TITLE) {
+        const instructionsOpen =
+          this.instructionsOverlay &&
+          this.instructionsOverlay.classList.contains("overlay--visible");
+        if (instructionsOpen) {
+          if (this.input.wasPressed("Escape", "Enter", "Space")) {
+            this.toggleInstructions(false);
+          }
+          return;
+        }
         if (this.input.wasPressed("Enter", "Space")) {
           this.startGame();
         }
