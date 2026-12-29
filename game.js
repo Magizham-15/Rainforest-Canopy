@@ -2039,6 +2039,7 @@
       this.retryButton = document.getElementById("retryButton");
       this.timeUpMenuButton = document.getElementById("timeUpMenuButton");
       this.muteButton = document.getElementById("muteButton");
+      this.restartButton = document.getElementById("restartButton");
       this.pauseButton = document.getElementById("pauseButton");
       this.resumeButton = document.getElementById("resumeButton");
       this.titleButton = document.getElementById("titleButton");
@@ -2095,6 +2096,7 @@
       this.retryButton.addEventListener("click", () => this.retryCurrentLevel());
       this.timeUpMenuButton.addEventListener("click", () => this.returnToTitle());
       this.muteButton.addEventListener("click", () => this.toggleMute());
+      this.restartButton.addEventListener("click", () => this.retryCurrentLevel());
       this.pauseButton.addEventListener("click", () => this.togglePause());
       this.resumeButton.addEventListener("click", () => this.setState(GameState.PLAYING));
       this.titleButton.addEventListener("click", () => this.returnToTitle());
