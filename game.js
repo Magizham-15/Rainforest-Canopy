@@ -1,0 +1,1035 @@
+/* ==========================================================================
+   Rainforest Canopy — 2D HTML5 Canvas Game
+   Clean modular structure with zero external dependencies (works over file://)
+   Modules:
+     1. Config & GameState
+     2. Math Utilities
+     3. InputManager
+     4. RainforestBackground (layered parallax, sunbeams, vines, foliage)
+     5. AmbientParticles (fireflies & drifting leaves)
+     6. CanopyExplorer (basic player entity responding to keyboard input)
+     7. GameEngine (requestAnimationFrame loop, resize, UI & state control)
+   ========================================================================== */
+
+(() => {
+  "use strict";
+
+  /* ------------------------------------------------------------------------
+     1. Config & GameState
+     ------------------------------------------------------------------------ */
+  const GameState = Object.freeze({
+    TITLE: "title",
+    PLAYING: "playing",
+    PAUSED: "paused",
+  });
+
+  const CONFIG = Object.freeze({
+    maxDeltaSeconds: 0.05,
+    maxDevicePixelRatio: 2,
+    player: {
+      radius: 16,
+      moveSpeed: 310,
+      boostMultiplier: 1.55,
+      acceleration: 10,
+      drag: 7.5,
+      paddingX: 44,
+      paddingTop: 72,
+      paddingBottom: 56,
+    },
+    ambient: {
+      fireflyCount: 42,
+      leafCount: 14,
+      trailSpawnInterval: 0.045,
+    },
+  });
+
+  /* ------------------------------------------------------------------------
+     2. Math Utilities
+     ------------------------------------------------------------------------ */
+  const MathUtils = {
+    clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    },
+
+    lerp(start, end, t) {
+      return start + (end - start) * t;
+    },
+
+    randomRange(min, max) {
+      return min + Math.random() * (max - min);
+    },
+
+    /**
+     * Deterministic pseudo-random helper so procedural trees and vines stay
+     * visually consistent across resizes.
+     */
+    seeded(seed) {
+      const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453123;
+      return x - Math.floor(x);
+    },
+  };
+
+  /* ------------------------------------------------------------------------
+     3. InputManager — Keyboard Input Handling
+     ------------------------------------------------------------------------ */
+  class InputManager {
+    constructor() {
+      this.heldKeys = new Set();
+      this.justPressedKeys = new Set();
+      this.preventDefaultCodes = new Set([
+        "ArrowUp",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowRight",
+        "Space",
+      ]);
+
+      this.handleKeyDown = this.handleKeyDown.bind(this);
+      this.handleKeyUp = this.handleKeyUp.bind(this);
+      this.handleBlur = this.handleBlur.bind(this);
+    }
+
+    attach() {
+      window.addEventListener("keydown", this.handleKeyDown, { passive: false });
+      window.addEventListener("keyup", this.handleKeyUp);
+      window.addEventListener("blur", this.handleBlur);
+    }
+
+    detach() {
+      window.removeEventListener("keydown", this.handleKeyDown);
+      window.removeEventListener("keyup", this.handleKeyUp);
+      window.removeEventListener("blur", this.handleBlur);
+    }
+
+    handleKeyDown(event) {
+      const code = event.code;
+      if (this.preventDefaultCodes.has(code)) {
+        event.preventDefault();
+      }
+
+      if (!this.heldKeys.has(code)) {
+        this.justPressedKeys.add(code);
+      }
+      this.heldKeys.add(code);
+    }
+
+    handleKeyUp(event) {
+      this.heldKeys.delete(event.code);
+    }
+
+    handleBlur() {
+      this.heldKeys.clear();
+      this.justPressedKeys.clear();
+    }
+
+    isDown(...codes) {
+      return codes.some((code) => this.heldKeys.has(code));
+    }
+
+    wasPressed(...codes) {
+      return codes.some((code) => this.justPressedKeys.has(code));
+    }
+
+    getMovementVector() {
+      let x = 0;
+      let y = 0;
+
+      if (this.isDown("ArrowLeft", "KeyA")) x -= 1;
+      if (this.isDown("ArrowRight", "KeyD")) x += 1;
+      if (this.isDown("ArrowUp", "KeyW")) y -= 1;
+      if (this.isDown("ArrowDown", "KeyS")) y += 1;
+
+      if (x !== 0 && y !== 0) {
+        const invLength = 1 / Math.SQRT2;
+        x *= invLength;
+        y *= invLength;
+      }
+
+      return { x, y };
+    }
+
+    endFrame() {
+      this.justPressedKeys.clear();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     4. RainforestBackground — Procedural Layered Canopy Scene
+     ------------------------------------------------------------------------ */
+  class RainforestBackground {
+    constructor() {
+      this.width = 0;
+      this.height = 0;
+      this.farTrees = [];
+      this.midTrees = [];
+      this.vines = [];
+      this.sunbeams = [];
+      this.canopyClusters = [];
+    }
+
+    resize(width, height) {
+      this.width = width;
+      this.height = height;
+      this.generateLayout();
+    }
+
+    generateLayout() {
+      const w = this.width;
+      const h = this.height;
+
+      // Distant soft trunk silhouettes
+      const farCount = Math.max(8, Math.ceil(w / 145));
+      this.farTrees = Array.from({ length: farCount }, (_, i) => {
+        const r1 = MathUtils.seeded(i + 1.3);
+        const r2 = MathUtils.seeded(i + 17.9);
+        return {
+          x: (i / farCount) * w + (r1 - 0.5) * 90,
+          width: 24 + r2 * 44,
+          lean: (r1 - 0.5) * 28,
+        };
+      });
+
+      // Mid-ground rainforest trunks with slight parallax
+      const midCount = Math.max(6, Math.ceil(w / 220));
+      this.midTrees = Array.from({ length: midCount }, (_, i) => {
+        const r1 = MathUtils.seeded(i + 41.2);
+        const r2 = MathUtils.seeded(i + 63.7);
+        return {
+          x: (i / midCount) * w + (r1 - 0.5) * 110,
+          width: 44 + r2 * 64,
+          lean: (r1 - 0.5) * 48,
+          branchY: h * (0.18 + r2 * 0.34),
+          branchSide: r1 > 0.5 ? 1 : -1,
+        };
+      });
+
+      // Hanging vines / lianas from the upper canopy
+      const vineCount = Math.max(7, Math.ceil(w / 160));
+      this.vines = Array.from({ length: vineCount }, (_, i) => {
+        const r1 = MathUtils.seeded(i + 91.5);
+        const r2 = MathUtils.seeded(i + 112.1);
+        return {
+          anchorX: (i + 0.3 + r1 * 0.5) * (w / vineCount),
+          length: h * (0.24 + r2 * 0.42),
+          swayAmp: 8 + r1 * 18,
+          swaySpeed: 0.65 + r2 * 0.65,
+          phase: r1 * Math.PI * 2,
+          leafCount: 3 + Math.floor(r2 * 5),
+        };
+      });
+
+      // Diagonal volumetric sunbeams piercing the canopy
+      this.sunbeams = Array.from({ length: 5 }, (_, i) => {
+        const r1 = MathUtils.seeded(i + 150.4);
+        const r2 = MathUtils.seeded(i + 178.2);
+        return {
+          topX: w * (0.14 + i * 0.18 + (r1 - 0.5) * 0.06),
+          width: 75 + r2 * 120,
+          drift: 16 + r1 * 22,
+          speed: 0.28 + r2 * 0.24,
+          phase: r1 * Math.PI * 2,
+          alpha: 0.065 + r2 * 0.075,
+        };
+      });
+
+      // Upper canopy leaf clusters framing the top border
+      const clusterCount = Math.max(10, Math.ceil(w / 115));
+      this.canopyClusters = Array.from({ length: clusterCount }, (_, i) => {
+        const r1 = MathUtils.seeded(i + 205.8);
+        const r2 = MathUtils.seeded(i + 244.6);
+        return {
+          x: (i / (clusterCount - 1)) * w,
+          y: -14 + r1 * 48,
+          radius: 56 + r2 * 72,
+          layer: i % 2,
+          phase: r1 * Math.PI * 2,
+        };
+      });
+    }
+
+    render(ctx, time, cameraOffsetX, cameraOffsetY) {
+      const w = this.width;
+      const h = this.height;
+
+      this.drawSkyGradient(ctx, w, h);
+      this.drawSunGlow(ctx, w, h, time);
+      this.drawSunbeams(ctx, w, h, time, cameraOffsetX);
+      this.drawMistyHorizon(ctx, w, h, cameraOffsetX * 0.12);
+      this.drawFarTrees(ctx, w, h, cameraOffsetX * 0.2);
+      this.drawAtmosphericMist(ctx, w, h, 0.28, h * 0.55);
+      this.drawMidTrees(ctx, w, h, cameraOffsetX * 0.42, cameraOffsetY * 0.12);
+      this.drawVines(ctx, time, cameraOffsetX * 0.52);
+      this.drawGroundCanopy(ctx, w, h, time, cameraOffsetX * 0.65);
+      this.drawUpperCanopy(ctx, time, cameraOffsetX * 0.58);
+      this.drawForegroundFraming(ctx, w, h, time);
+    }
+
+    drawSkyGradient(ctx, w, h) {
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, "#245d44");
+      sky.addColorStop(0.28, "#1b4b38");
+      sky.addColorStop(0.58, "#103528");
+      sky.addColorStop(0.84, "#0a221a");
+      sky.addColorStop(1, "#061510");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    drawSunGlow(ctx, w, h, time) {
+      const glowX = w * 0.52 + Math.sin(time * 0.18) * 28;
+      const glowY = h * 0.12;
+      const radius = Math.max(w, h) * 0.55;
+      const sun = ctx.createRadialGradient(glowX, glowY, 10, glowX, glowY, radius);
+      sun.addColorStop(0, "rgba(232, 244, 166, 0.34)");
+      sun.addColorStop(0.25, "rgba(164, 219, 134, 0.16)");
+      sun.addColorStop(0.6, "rgba(56, 132, 92, 0.05)");
+      sun.addColorStop(1, "rgba(10, 34, 26, 0)");
+      ctx.fillStyle = sun;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    drawSunbeams(ctx, w, h, time, offsetX) {
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+
+      for (const beam of this.sunbeams) {
+        const sway = Math.sin(time * beam.speed + beam.phase) * beam.drift;
+        const x1 = beam.topX + sway - offsetX * 0.1;
+        const spread = h * 0.38;
+
+        const grad = ctx.createLinearGradient(x1, 0, x1 + spread * 0.5, h);
+        grad.addColorStop(0, `rgba(226, 244, 168, ${beam.alpha})`);
+        grad.addColorStop(0.55, `rgba(176, 224, 146, ${beam.alpha * 0.48})`);
+        grad.addColorStop(1, "rgba(120, 190, 130, 0)");
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.moveTo(x1 - beam.width * 0.4, 0);
+        ctx.lineTo(x1 + beam.width * 0.4, 0);
+        ctx.lineTo(x1 + spread + beam.width * 1.1, h);
+        ctx.lineTo(x1 + spread - beam.width * 0.8, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    drawMistyHorizon(ctx, w, h, offsetX) {
+      ctx.fillStyle = "rgba(16, 56, 42, 0.55)";
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      const steps = 14;
+      for (let i = 0; i <= steps; i++) {
+        const px = (i / steps) * w;
+        const py =
+          h * 0.62 +
+          Math.sin(i * 0.9 - offsetX * 0.008) * 32 +
+          Math.cos(i * 1.7) * 18;
+        ctx.lineTo(px, py);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    drawFarTrees(ctx, w, h, offsetX) {
+      ctx.fillStyle = "rgba(12, 42, 32, 0.72)";
+      for (const tree of this.farTrees) {
+        const x = tree.x - offsetX;
+        const halfW = tree.width * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x - halfW * 1.25, h);
+        ctx.lineTo(x - halfW * 0.75 + tree.lean, 0);
+        ctx.lineTo(x + halfW * 0.75 + tree.lean, 0);
+        ctx.lineTo(x + halfW * 1.25, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    drawAtmosphericMist(ctx, w, h, maxAlpha, startY) {
+      const mist = ctx.createLinearGradient(0, startY, 0, h);
+      mist.addColorStop(0, "rgba(160, 218, 174, 0)");
+      mist.addColorStop(0.55, `rgba(128, 198, 152, ${maxAlpha * 0.32})`);
+      mist.addColorStop(1, "rgba(8, 28, 21, 0.52)");
+      ctx.fillStyle = mist;
+      ctx.fillRect(0, startY, w, h - startY);
+    }
+
+    drawMidTrees(ctx, w, h, offsetX, offsetY) {
+      for (const tree of this.midTrees) {
+        const x = tree.x - offsetX;
+        const baseW = tree.width * 0.55;
+        const topW = tree.width * 0.36;
+
+        // Trunk gradient for subtle sunlit rim
+        const trunkGrad = ctx.createLinearGradient(x - baseW, 0, x + baseW, 0);
+        trunkGrad.addColorStop(0, "#092119");
+        trunkGrad.addColorStop(0.55, "#0f3025");
+        trunkGrad.addColorStop(1, "#1e4f39");
+        ctx.fillStyle = trunkGrad;
+
+        ctx.beginPath();
+        ctx.moveTo(x - baseW * 1.35, h + 10);
+        ctx.quadraticCurveTo(x - baseW * 0.9, h * 0.65 - offsetY, x - topW + tree.lean, -10);
+        ctx.lineTo(x + topW + tree.lean, -10);
+        ctx.quadraticCurveTo(x + baseW * 0.9, h * 0.65 - offsetY, x + baseW * 1.35, h + 10);
+        ctx.closePath();
+        ctx.fill();
+
+        // Sweeping canopy branch
+        const by = tree.branchY - offsetY * 0.5;
+        const dir = tree.branchSide;
+        ctx.strokeStyle = "#0e2f23";
+        ctx.lineWidth = Math.max(8, tree.width * 0.16);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(x + tree.lean * 0.45, by);
+        ctx.quadraticCurveTo(x + dir * 95, by - 22, x + dir * 210, by + 16);
+        ctx.stroke();
+
+        // Moss highlight on upper branch edge
+        ctx.strokeStyle = "rgba(122, 188, 114, 0.24)";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x + tree.lean * 0.45, by - 3);
+        ctx.quadraticCurveTo(x + dir * 95, by - 25, x + dir * 195, by + 11);
+        ctx.stroke();
+      }
+    }
+
+    drawVines(ctx, time, offsetX) {
+      ctx.save();
+      ctx.lineCap = "round";
+
+      for (const vine of this.vines) {
+        const startX = vine.anchorX - offsetX;
+        const sway = Math.sin(time * vine.swaySpeed + vine.phase) * vine.swayAmp;
+        const midX = startX + sway * 0.45;
+        const midY = vine.length * 0.52;
+        const endX = startX + sway;
+        const endY = vine.length;
+
+        ctx.strokeStyle = "rgba(22, 68, 48, 0.85)";
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(startX, -8);
+        ctx.quadraticCurveTo(midX, midY, endX, endY);
+        ctx.stroke();
+
+        // Small teardrop leaves along the vine
+        ctx.fillStyle = "rgba(56, 134, 86, 0.72)";
+        for (let i = 1; i <= vine.leafCount; i++) {
+          const t = i / (vine.leafCount + 0.6);
+          const lx = (1 - t) * (1 - t) * startX + 2 * (1 - t) * t * midX + t * t * endX;
+          const ly = (1 - t) * (1 - t) * -8 + 2 * (1 - t) * t * midY + t * t * endY;
+          const side = i % 2 === 0 ? 1 : -1;
+
+          ctx.save();
+          ctx.translate(lx, ly);
+          ctx.rotate(side * 0.65 + Math.sin(time * 1.4 + i) * 0.08);
+          ctx.beginPath();
+          ctx.ellipse(side * 8, 0, 9, 4, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      ctx.restore();
+    }
+
+    drawGroundCanopy(ctx, w, h, time, offsetX) {
+      // Soft rolling mossy canopy ridge at the bottom of the screen
+      ctx.fillStyle = "#081f17";
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      const count = 16;
+      for (let i = 0; i <= count; i++) {
+        const px = (i / count) * w;
+        const wave = Math.sin(i * 0.75 + offsetX * 0.01) * 18 + Math.cos(i * 1.6) * 9;
+        ctx.lineTo(px, h - 42 + wave);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fill();
+
+      // Subtle swaying fern fronds along the lower edge
+      const fernCount = Math.max(8, Math.ceil(w / 140));
+      for (let i = 0; i < fernCount; i++) {
+        const baseX = (i / (fernCount - 1)) * w + Math.sin(i * 2.1) * 20;
+        const sway = Math.sin(time * 1.15 + i * 0.9) * 0.08;
+        this.drawFernFrond(ctx, baseX, h + 6, 48 + (i % 3) * 14, -0.35 + (i % 2) * 0.7 + sway);
+      }
+    }
+
+    drawFernFrond(ctx, x, y, length, angle) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.fillStyle = "rgba(17, 59, 42, 0.85)";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(-18, -length * 0.55, 0, -length);
+      ctx.quadraticCurveTo(18, -length * 0.55, 0, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    drawUpperCanopy(ctx, time, offsetX) {
+      for (const c of this.canopyClusters) {
+        const sway = Math.sin(time * 0.8 + c.phase) * 5;
+        const x = c.x - offsetX * (c.layer === 0 ? 0.14 : 0.24) + sway;
+        ctx.fillStyle = c.layer === 0 ? "#0a2a1e" : "#071d15";
+        ctx.beginPath();
+        ctx.arc(x, c.y, c.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    drawForegroundFraming(ctx, w, h, time) {
+      // Soft dark botanical vignette for focus and single-screen depth
+      const vignette = ctx.createRadialGradient(
+        w * 0.5,
+        h * 0.46,
+        Math.min(w, h) * 0.28,
+        w * 0.5,
+        h * 0.5,
+        Math.max(w, h) * 0.72
+      );
+      vignette.addColorStop(0, "rgba(4, 16, 12, 0)");
+      vignette.addColorStop(1, "rgba(2, 10, 8, 0.56)");
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, w, h);
+
+      // Gentle silhouette framing trunks at left and right edges
+      const edgeW = Math.min(90, w * 0.08);
+      const sway = Math.sin(time * 0.55) * 4;
+
+      ctx.fillStyle = "#04120d";
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(edgeW + sway * 0.4, 0);
+      ctx.quadraticCurveTo(edgeW * 0.55, h * 0.5, edgeW * 1.15, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(w, 0);
+      ctx.lineTo(w - edgeW - sway * 0.4, 0);
+      ctx.quadraticCurveTo(w - edgeW * 0.55, h * 0.5, w - edgeW * 1.15, h);
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     5. AmbientParticles — Fireflies, Falling Leaves & Player Trail
+     ------------------------------------------------------------------------ */
+  class AmbientParticles {
+    constructor() {
+      this.width = 0;
+      this.height = 0;
+      this.fireflies = [];
+      this.leaves = [];
+      this.trail = [];
+    }
+
+    resize(width, height) {
+      const firstInit = this.fireflies.length === 0;
+      this.width = width;
+      this.height = height;
+
+      if (firstInit) {
+        this.initFireflies();
+        this.initLeaves();
+      } else {
+        for (const fly of this.fireflies) {
+          fly.x = MathUtils.clamp(fly.x, 0, width);
+          fly.y = MathUtils.clamp(fly.y, 0, height);
+        }
+      }
+    }
+
+    initFireflies() {
+      this.fireflies = Array.from({ length: CONFIG.ambient.fireflyCount }, () => ({
+        x: Math.random() * this.width,
+        y: Math.random() * this.height,
+        vx: MathUtils.randomRange(-14, 14),
+        vy: MathUtils.randomRange(-10, 10),
+        radius: MathUtils.randomRange(1.4, 3.2),
+        phase: Math.random() * Math.PI * 2,
+        pulseSpeed: MathUtils.randomRange(1.4, 3.2),
+      }));
+    }
+
+    initLeaves() {
+      this.leaves = Array.from({ length: CONFIG.ambient.leafCount }, () =>
+        this.createLeaf(true)
+      );
+    }
+
+    createLeaf(randomY = false) {
+      const colors = ["#7cb868", "#9fd06e", "#5b9e59", "#c2dc7f"];
+      return {
+        x: Math.random() * this.width,
+        y: randomY ? Math.random() * this.height : -20,
+        size: MathUtils.randomRange(5, 10),
+        fallSpeed: MathUtils.randomRange(20, 42),
+        swayAmp: MathUtils.randomRange(18, 42),
+        swayFreq: MathUtils.randomRange(0.7, 1.5),
+        rotation: Math.random() * Math.PI * 2,
+        rotSpeed: MathUtils.randomRange(-1.4, 1.4),
+        phase: Math.random() * Math.PI * 2,
+        color: colors[Math.floor(Math.random() * colors.length)],
+      };
+    }
+
+    spawnTrail(x, y, boosting) {
+      this.trail.push({
+        x,
+        y,
+        life: boosting ? 0.55 : 0.42,
+        maxLife: boosting ? 0.55 : 0.42,
+        radius: boosting ? 6 : 4,
+        color: boosting ? "246, 226, 134" : "196, 240, 136",
+      });
+    }
+
+    update(dt, time) {
+      // Update fireflies
+      for (const fly of this.fireflies) {
+        fly.x += fly.vx * dt + Math.sin(time * 0.8 + fly.phase) * 8 * dt;
+        fly.y += fly.vy * dt + Math.cos(time * 0.7 + fly.phase) * 6 * dt;
+
+        if (fly.x < -12) fly.x = this.width + 12;
+        if (fly.x > this.width + 12) fly.x = -12;
+        if (fly.y < -12) fly.y = this.height + 12;
+        if (fly.y > this.height + 12) fly.y = -12;
+      }
+
+      // Update drifting leaves
+      for (let i = 0; i < this.leaves.length; i++) {
+        const leaf = this.leaves[i];
+        leaf.y += leaf.fallSpeed * dt;
+        leaf.x += Math.sin(time * leaf.swayFreq + leaf.phase) * leaf.swayAmp * dt;
+        leaf.rotation += leaf.rotSpeed * dt;
+
+        if (leaf.y > this.height + 24) {
+          this.leaves[i] = this.createLeaf(false);
+        }
+      }
+
+      // Update player trail motes
+      for (let i = this.trail.length - 1; i >= 0; i--) {
+        const mote = this.trail[i];
+        mote.life -= dt;
+        mote.y -= 10 * dt;
+        if (mote.life <= 0) {
+          this.trail.splice(i, 1);
+        }
+      }
+    }
+
+    render(ctx, time) {
+      // Trail motes
+      for (const mote of this.trail) {
+        const alpha = (mote.life / mote.maxLife) * 0.65;
+        ctx.fillStyle = `rgba(${mote.color}, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(mote.x, mote.y, mote.radius * (mote.life / mote.maxLife), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Falling leaves
+      for (const leaf of this.leaves) {
+        ctx.save();
+        ctx.translate(leaf.x, leaf.y);
+        ctx.rotate(leaf.rotation);
+        ctx.globalAlpha = 0.62;
+        ctx.fillStyle = leaf.color;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, leaf.size, leaf.size * 0.42, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Glowing fireflies
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      for (const fly of this.fireflies) {
+        const pulse = 0.4 + 0.6 * (0.5 + 0.5 * Math.sin(time * fly.pulseSpeed + fly.phase));
+        const glowRadius = fly.radius * 4.5;
+        const grad = ctx.createRadialGradient(fly.x, fly.y, 0, fly.x, fly.y, glowRadius);
+        grad.addColorStop(0, `rgba(244, 240, 160, ${(pulse * 0.85).toFixed(3)})`);
+        grad.addColorStop(0.4, `rgba(182, 232, 118, ${(pulse * 0.25).toFixed(3)})`);
+        grad.addColorStop(1, "rgba(182, 232, 118, 0)");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(fly.x, fly.y, glowRadius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     6. CanopyExplorer — Responsive Starter Entity for Input Verification
+     ------------------------------------------------------------------------ */
+  class CanopyExplorer {
+    constructor() {
+      this.x = 0;
+      this.y = 0;
+      this.vx = 0;
+      this.vy = 0;
+      this.radius = CONFIG.player.radius;
+      this.facing = 1;
+      this.boosting = false;
+      this.trailTimer = 0;
+    }
+
+    reset(width, height) {
+      this.x = width * 0.5;
+      this.y = height * 0.54;
+      this.vx = 0;
+      this.vy = 0;
+      this.boosting = false;
+      this.trailTimer = 0;
+    }
+
+    update(dt, input, width, height, particles) {
+      const move = input.getMovementVector();
+      this.boosting = input.isDown("Space");
+
+      const speed =
+        CONFIG.player.moveSpeed * (this.boosting ? CONFIG.player.boostMultiplier : 1);
+      const targetVx = move.x * speed;
+      const targetVy = move.y * speed;
+
+      const isMoving = move.x !== 0 || move.y !== 0;
+      const blend = isMoving ? CONFIG.player.acceleration : CONFIG.player.drag;
+      const t = Math.min(1, blend * dt);
+
+      this.vx = MathUtils.lerp(this.vx, targetVx, t);
+      this.vy = MathUtils.lerp(this.vy, targetVy, t);
+
+      if (Math.abs(move.x) > 0.01) {
+        this.facing = move.x > 0 ? 1 : -1;
+      }
+
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+
+      // Keep explorer smoothly within the single-screen canopy bounds
+      const minX = CONFIG.player.paddingX;
+      const maxX = Math.max(minX, width - CONFIG.player.paddingX);
+      const minY = CONFIG.player.paddingTop;
+      const maxY = Math.max(minY, height - CONFIG.player.paddingBottom);
+
+      if (this.x < minX) {
+        this.x = minX;
+        this.vx = Math.max(0, this.vx);
+      } else if (this.x > maxX) {
+        this.x = maxX;
+        this.vx = Math.min(0, this.vx);
+      }
+
+      if (this.y < minY) {
+        this.y = minY;
+        this.vy = Math.max(0, this.vy);
+      } else if (this.y > maxY) {
+        this.y = maxY;
+        this.vy = Math.min(0, this.vy);
+      }
+
+      // Emit subtle glowing spores while gliding
+      const currentSpeed = Math.hypot(this.vx, this.vy);
+      if (currentSpeed > 32) {
+        this.trailTimer += dt;
+        const interval = this.boosting
+          ? CONFIG.ambient.trailSpawnInterval * 0.6
+          : CONFIG.ambient.trailSpawnInterval;
+        if (this.trailTimer >= interval) {
+          this.trailTimer = 0;
+          particles.spawnTrail(this.x, this.y, this.boosting);
+        }
+      }
+    }
+
+    render(ctx, time) {
+      const bob = Math.sin(time * 3.4) * 4;
+      const drawX = this.x;
+      const drawY = this.y + bob;
+      const tilt = MathUtils.clamp(this.vx / 480, -0.35, 0.35);
+
+      ctx.save();
+      ctx.translate(drawX, drawY);
+      ctx.rotate(tilt);
+
+      // Soft bioluminescent aura
+      const auraRadius = this.boosting ? this.radius * 3.1 : this.radius * 2.4;
+      const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, auraRadius);
+      aura.addColorStop(
+        0,
+        this.boosting ? "rgba(246, 226, 134, 0.7)" : "rgba(188, 240, 138, 0.55)"
+      );
+      aura.addColorStop(1, "rgba(120, 220, 130, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, auraRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Delicate leaf-like glider wings
+      const wingFlap = Math.sin(time * (this.boosting ? 18 : 9)) * 0.16;
+      ctx.fillStyle = "rgba(216, 245, 166, 0.8)";
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.rotate(side * (0.45 + wingFlap));
+        ctx.beginPath();
+        ctx.ellipse(side * 14, -4, 13, 5.5, side * -0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Spirit body
+      const bodyGrad = ctx.createRadialGradient(-4, -5, 2, 0, 0, this.radius);
+      bodyGrad.addColorStop(0, "#fffbe0");
+      bodyGrad.addColorStop(0.55, "#d8ef8b");
+      bodyGrad.addColorStop(1, "#4eb87d");
+      ctx.fillStyle = bodyGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, this.radius * 0.82, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Friendly expressive eyes facing travel direction
+      ctx.fillStyle = "#0b281e";
+      const eyeOffsetX = this.facing * 4;
+      ctx.beginPath();
+      ctx.arc(eyeOffsetX - 3, -1, 2.2, 0, Math.PI * 2);
+      ctx.arc(eyeOffsetX + 4, -1, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     7. GameEngine — Main Loop, Responsive Sizing & UI Coordination
+     ------------------------------------------------------------------------ */
+  class GameEngine {
+    constructor() {
+      this.canvas = document.getElementById("gameCanvas");
+      this.ctx = this.canvas.getContext("2d");
+
+      this.titleOverlay = document.getElementById("titleOverlay");
+      this.pauseOverlay = document.getElementById("pauseOverlay");
+      this.hud = document.getElementById("gameHud");
+      this.hudStatus = document.getElementById("hudStatus");
+
+      this.startButton = document.getElementById("startButton");
+      this.pauseButton = document.getElementById("pauseButton");
+      this.resumeButton = document.getElementById("resumeButton");
+      this.titleButton = document.getElementById("titleButton");
+
+      this.input = new InputManager();
+      this.background = new RainforestBackground();
+      this.particles = new AmbientParticles();
+      this.player = new CanopyExplorer();
+
+      this.state = GameState.TITLE;
+      this.width = 0;
+      this.height = 0;
+      this.elapsedTime = 0;
+      this.lastTimestamp = 0;
+      this.rafId = null;
+
+      this.cameraOffsetX = 0;
+      this.cameraOffsetY = 0;
+
+      this.handleResize = this.handleResize.bind(this);
+      this.loop = this.loop.bind(this);
+    }
+
+    init() {
+      this.input.attach();
+      this.bindUI();
+      this.handleResize();
+      window.addEventListener("resize", this.handleResize);
+
+      this.player.reset(this.width, this.height);
+      this.setState(GameState.TITLE);
+
+      this.lastTimestamp = performance.now();
+      this.rafId = window.requestAnimationFrame(this.loop);
+    }
+
+    bindUI() {
+      this.startButton.addEventListener("click", () => this.startGame());
+      this.pauseButton.addEventListener("click", () => this.togglePause());
+      this.resumeButton.addEventListener("click", () => this.setState(GameState.PLAYING));
+      this.titleButton.addEventListener("click", () => this.returnToTitle());
+    }
+
+    handleResize() {
+      const rect = this.canvas.getBoundingClientRect();
+      const width = Math.max(1, Math.floor(rect.width || window.innerWidth));
+      const height = Math.max(1, Math.floor(rect.height || window.innerHeight));
+      const dpr = Math.min(window.devicePixelRatio || 1, CONFIG.maxDevicePixelRatio);
+
+      this.width = width;
+      this.height = height;
+
+      this.canvas.width = Math.floor(width * dpr);
+      this.canvas.height = Math.floor(height * dpr);
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      this.background.resize(width, height);
+      this.particles.resize(width, height);
+
+      if (this.player.x === 0 && this.player.y === 0) {
+        this.player.reset(width, height);
+      } else {
+        this.player.x = MathUtils.clamp(
+          this.player.x,
+          CONFIG.player.paddingX,
+          Math.max(CONFIG.player.paddingX, width - CONFIG.player.paddingX)
+        );
+        this.player.y = MathUtils.clamp(
+          this.player.y,
+          CONFIG.player.paddingTop,
+          Math.max(CONFIG.player.paddingTop, height - CONFIG.player.paddingBottom)
+        );
+      }
+    }
+
+    startGame() {
+      if (this.state === GameState.PLAYING) return;
+      this.player.reset(this.width, this.height);
+      this.setState(GameState.PLAYING);
+      this.canvas.focus({ preventScroll: true });
+    }
+
+    returnToTitle() {
+      this.player.reset(this.width, this.height);
+      this.setState(GameState.TITLE);
+    }
+
+    togglePause() {
+      if (this.state === GameState.PLAYING) {
+        this.setState(GameState.PAUSED);
+      } else if (this.state === GameState.PAUSED) {
+        this.setState(GameState.PLAYING);
+      }
+    }
+
+    setState(nextState) {
+      this.state = nextState;
+
+      const isTitle = nextState === GameState.TITLE;
+      const isPlaying = nextState === GameState.PLAYING;
+      const isPaused = nextState === GameState.PAUSED;
+
+      this.titleOverlay.classList.toggle("overlay--visible", isTitle);
+      this.titleOverlay.setAttribute("aria-hidden", String(!isTitle));
+
+      this.pauseOverlay.classList.toggle("overlay--visible", isPaused);
+      this.pauseOverlay.setAttribute("aria-hidden", String(!isPaused));
+
+      this.hud.classList.toggle("hud--visible", isPlaying || isPaused);
+      this.hud.setAttribute("aria-hidden", String(isTitle));
+
+      if (this.hudStatus) {
+        this.hudStatus.textContent = isPaused ? "Paused" : "Exploring";
+      }
+      if (this.pauseButton) {
+        this.pauseButton.textContent = isPaused ? "Resume" : "Pause";
+        this.pauseButton.setAttribute(
+          "aria-label",
+          isPaused ? "Resume game" : "Pause game"
+        );
+      }
+    }
+
+    handleGlobalShortcuts() {
+      if (this.state === GameState.TITLE) {
+        if (this.input.wasPressed("Enter", "Space")) {
+          this.startGame();
+        }
+        return;
+      }
+
+      if (this.input.wasPressed("KeyP", "Escape")) {
+        this.togglePause();
+      } else if (this.state === GameState.PLAYING && this.input.wasPressed("KeyR")) {
+        this.player.reset(this.width, this.height);
+      }
+    }
+
+    update(dt) {
+      this.handleGlobalShortcuts();
+
+      if (this.state === GameState.PAUSED) {
+        this.input.endFrame();
+        return;
+      }
+
+      this.elapsedTime += dt;
+      this.particles.update(dt, this.elapsedTime);
+
+      if (this.state === GameState.PLAYING) {
+        this.player.update(dt, this.input, this.width, this.height, this.particles);
+
+        const targetOffsetX = (this.player.x - this.width * 0.5) * 0.08;
+        const targetOffsetY = (this.player.y - this.height * 0.5) * 0.08;
+        this.cameraOffsetX = MathUtils.lerp(this.cameraOffsetX, targetOffsetX, Math.min(1, dt * 4));
+        this.cameraOffsetY = MathUtils.lerp(this.cameraOffsetY, targetOffsetY, Math.min(1, dt * 4));
+
+        if (this.hudStatus) {
+          this.hudStatus.textContent = this.player.boosting ? "Gliding" : "Exploring";
+        }
+      } else {
+        // Gentle idle camera drift on the title screen
+        this.cameraOffsetX = Math.sin(this.elapsedTime * 0.25) * 14;
+        this.cameraOffsetY = Math.cos(this.elapsedTime * 0.2) * 5;
+      }
+
+      this.input.endFrame();
+    }
+
+    render() {
+      this.ctx.clearRect(0, 0, this.width, this.height);
+      this.background.render(
+        this.ctx,
+        this.elapsedTime,
+        this.cameraOffsetX,
+        this.cameraOffsetY
+      );
+      this.particles.render(this.ctx, this.elapsedTime);
+
+      if (this.state !== GameState.TITLE) {
+        this.player.render(this.ctx, this.elapsedTime);
+      }
+    }
+
+    loop(timestamp) {
+      const rawDelta = (timestamp - this.lastTimestamp) / 1000;
+      this.lastTimestamp = timestamp;
+      const dt = MathUtils.clamp(rawDelta, 0, CONFIG.maxDeltaSeconds);
+
+      this.update(dt);
+      this.render();
+
+      this.rafId = window.requestAnimationFrame(this.loop);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Bootstrap
+     ------------------------------------------------------------------------ */
+  window.addEventListener("DOMContentLoaded", () => {
+    const game = new GameEngine();
+    game.init();
+  });
+})();
